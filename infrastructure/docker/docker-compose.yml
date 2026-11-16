@@ -1,0 +1,44 @@
+name: safe-exam-infra
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: safe_exam_postgres
+    restart: unless-stopped
+    ports:
+      # Bound strictly to loopback interface to prevent unauthorized external access
+      - "127.0.0.1:5432:5432"
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-safe_exam_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-safe_exam_dev_secret_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-safe_exam_db}
+    volumes:
+      - safe_exam_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER:-safe_exam_dev} -d $${POSTGRES_DB:-safe_exam_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    container_name: safe_exam_redis
+    restart: unless-stopped
+    ports:
+      # Bound strictly to loopback interface
+      - "127.0.0.1:6379:6379"
+    volumes:
+      - safe_exam_redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+volumes:
+  safe_exam_pg_data:
+    name: safe_exam_pg_data
+  safe_exam_redis_data:
+    name: safe_exam_redis_data

@@ -1,0 +1,13 @@
+node_modules/
+dist/
+build/
+coverage/
+.vite/
+package-lock.json
+*.chk
+*.part
+*.webm
+*.mp4
+postgres-data/
+redis-data/
+docs/

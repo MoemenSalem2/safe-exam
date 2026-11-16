@@ -1,0 +1,38 @@
+{
+  "name": "safe-exam-platform",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Secure Smart Examination Platform with Anti-Cheat Behavioral Monitoring",
+  "engines": {
+    "node": ">=20.0.0",
+    "npm": ">=10.0.0"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "build": "npm run build --workspace=@safe-exam/shared && npm run build --workspace=@safe-exam/backend && npm run build --workspace=@safe-exam/frontend",
+    "build:shared": "npm run build --workspace=@safe-exam/shared",
+    "build:backend": "npm run build --workspace=@safe-exam/backend",
+    "build:frontend": "npm run build --workspace=@safe-exam/frontend",
+    "typecheck": "npm run typecheck --workspace=@safe-exam/shared && npm run typecheck --workspace=@safe-exam/backend && npm run typecheck --workspace=@safe-exam/frontend",
+    "lint": "npm run lint --workspaces --if-present",
+    "format": "prettier --write \"**/*.{ts,tsx,js,json,md}\"",
+    "format:check": "prettier --check \"**/*.{ts,tsx,js,json,md}\"",
+    "test": "npm run test --workspaces --if-present",
+    "dev:backend": "npm run dev --workspace=@safe-exam/backend",
+    "dev:frontend": "npm run dev --workspace=@safe-exam/frontend",
+    "docker:up": "docker compose -f infrastructure/docker/docker-compose.yml up -d",
+    "docker:down": "docker compose -f infrastructure/docker/docker-compose.yml down",
+    "docker:logs": "docker compose -f infrastructure/docker/docker-compose.yml logs -f",
+    "migrate": "npm run migrate --workspace=@safe-exam/backend"
+  },
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "^7.10.0",
+    "@typescript-eslint/parser": "^7.10.0",
+    "eslint": "^8.57.0",
+    "prettier": "^3.2.5",
+    "typescript": "^5.4.5"
+  }
+}
