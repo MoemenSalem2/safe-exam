@@ -12,16 +12,21 @@ const envSchema = z.object({
   CORS_ORIGIN: z.string().default('http://localhost:5173'),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
 
-  // PostgreSQL
+  // PostgreSQL Application Runtime Connection (Role: safe_exam_app)
   POSTGRES_HOST: z.string().default('127.0.0.1'),
   POSTGRES_PORT: z.coerce.number().positive().default(5432),
-  POSTGRES_USER: z.string().default('safe_exam_dev'),
-  POSTGRES_PASSWORD: z.string().default('safe_exam_dev_secret_change_me'),
+  POSTGRES_USER: z.string().default('safe_exam_app'),
+  POSTGRES_PASSWORD: z.string().default('safe_exam_app_runtime_secret'),
   POSTGRES_DB: z.string().default('safe_exam_db'),
   DATABASE_URL: z.string().optional(),
   DATABASE_POOL_MIN: z.coerce.number().nonnegative().default(2),
   DATABASE_POOL_MAX: z.coerce.number().positive().default(10),
   DATABASE_STATEMENT_TIMEOUT_MS: z.coerce.number().positive().default(10000),
+
+  // PostgreSQL Migration / DDL Connection (Role: safe_exam_dev - schema owner)
+  MIGRATION_POSTGRES_USER: z.string().default('safe_exam_dev'),
+  MIGRATION_POSTGRES_PASSWORD: z.string().default('safe_exam_dev_secret_change_me'),
+  MIGRATION_DATABASE_URL: z.string().optional(),
 
   // Redis
   REDIS_HOST: z.string().default('127.0.0.1'),

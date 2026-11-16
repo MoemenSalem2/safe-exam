@@ -5,18 +5,17 @@ import { createApp } from '../src/app.js';
 describe('Backend Infrastructure & Health Endpoint Smoke Tests', () => {
   const app = createApp();
 
-  it('GET /api/v1/health should respond with valid health status payload', async () => {
+  it('GET /api/v1/health should respond with valid health status payload and HTTP 200 OK', async () => {
     const res = await request(app).get('/api/v1/health');
 
-    // Responds with 200 (if DB connected) or 503 (if DB offline in test environment)
-    expect([200, 503]).toContain(res.status);
-    expect(res.body).toHaveProperty('status');
-    expect(['ok', 'degraded']).toContain(res.body.status);
+    // Responds with HTTP 200 OK when database is healthy
+    expect(res.status).toBe(200);
+    expect(res.body.status).toBe('ok');
     expect(res.body).toHaveProperty('timestamp');
     expect(res.body).toHaveProperty('uptime');
     expect(res.body).toHaveProperty('version');
     expect(res.body).toHaveProperty('services');
-    expect(res.body.services).toHaveProperty('database');
+    expect(res.body.services.database).toBe('connected');
 
     // Strictly ensure no sensitive secrets or filesystem paths leak
     const bodyStr = JSON.stringify(res.body);

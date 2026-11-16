@@ -11,7 +11,9 @@ async function startServer(): Promise<void> {
   const dbStatus = await checkDatabaseConnection();
   if (dbStatus.connected) {
     // eslint-disable-next-line no-console
-    console.log(`Database connectivity established (latency: ${dbStatus.latencyMs}ms).`);
+    console.log(
+      `Database connectivity established (role: ${dbStatus.currentUser}, latency: ${dbStatus.latencyMs}ms).`
+    );
   } else {
     // eslint-disable-next-line no-console
     console.warn(

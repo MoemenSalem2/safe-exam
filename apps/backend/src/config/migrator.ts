@@ -1,18 +1,26 @@
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { pool, closeDatabasePool } from './database.js';
+import type pg from 'pg';
+import { migrationPool, closeDatabasePool } from './database.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-export async function runMigrations(): Promise<void> {
+export interface MigrationResult {
+  appliedCount: number;
+  appliedFiles: string[];
+  totalFiles: number;
+}
+
+export async function runMigrations(targetPool?: pg.Pool): Promise<MigrationResult> {
+  const activePool = targetPool || migrationPool;
   const migrationsDir = path.resolve(__dirname, '../../migrations');
 
   if (!fs.existsSync(migrationsDir)) {
     // eslint-disable-next-line no-console
     console.log(`Migrations directory not found at ${migrationsDir}`);
-    return;
+    return { appliedCount: 0, appliedFiles: [], totalFiles: 0 };
   }
 
   const files = fs
@@ -23,11 +31,17 @@ export async function runMigrations(): Promise<void> {
   if (files.length === 0) {
     // eslint-disable-next-line no-console
     console.log('No migration files found to execute.');
-    return;
+    return { appliedCount: 0, appliedFiles: [], totalFiles: 0 };
   }
 
-  const client = await pool.connect();
+  const client = await activePool.connect();
+  let advisoryLockAcquired = false;
+
   try {
+    // Acquire a session-level advisory lock to serialize concurrent migration runs
+    await client.query("SELECT pg_advisory_lock(hashtext('safe_exam_migrations'))");
+    advisoryLockAcquired = true;
+
     await client.query(`
       CREATE TABLE IF NOT EXISTS _migrations (
         id SERIAL PRIMARY KEY,
@@ -41,7 +55,7 @@ export async function runMigrations(): Promise<void> {
     );
     const appliedSet = new Set(appliedRows.map(r => r.name));
 
-    let executedCount = 0;
+    const appliedFiles: string[] = [];
     for (const file of files) {
       if (!appliedSet.has(file)) {
         // eslint-disable-next-line no-console
@@ -56,7 +70,7 @@ export async function runMigrations(): Promise<void> {
           await client.query('COMMIT');
           // eslint-disable-next-line no-console
           console.log(`Successfully applied: ${file}`);
-          executedCount++;
+          appliedFiles.push(file);
         } catch (err) {
           await client.query('ROLLBACK');
           // eslint-disable-next-line no-console
@@ -66,14 +80,28 @@ export async function runMigrations(): Promise<void> {
       }
     }
 
-    if (executedCount === 0) {
+    if (appliedFiles.length === 0) {
       // eslint-disable-next-line no-console
       console.log('All migrations are up to date. (0 migrations pending)');
     } else {
       // eslint-disable-next-line no-console
-      console.log(`Applied ${executedCount} migration(s) successfully.`);
+      console.log(`Applied ${appliedFiles.length} migration(s) successfully.`);
     }
+
+    return {
+      appliedCount: appliedFiles.length,
+      appliedFiles,
+      totalFiles: files.length,
+    };
   } finally {
+    if (advisoryLockAcquired) {
+      try {
+        await client.query("SELECT pg_advisory_unlock(hashtext('safe_exam_migrations'))");
+      } catch (unlockErr) {
+        // eslint-disable-next-line no-console
+        console.error('Failed to release migration advisory lock:', unlockErr);
+      }
+    }
     client.release();
   }
 }

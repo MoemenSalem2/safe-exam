@@ -6,16 +6,12 @@ describe('Database Connection Pool Smoke Test', () => {
     await closeDatabasePool();
   });
 
-  it('checkDatabaseConnection should return a structured status object without uncaught errors', async () => {
+  it('checkDatabaseConnection should return connected status with safe_exam_app runtime role', async () => {
     const status = await checkDatabaseConnection();
 
-    expect(typeof status.connected).toBe('boolean');
-    if (status.connected) {
-      expect(status.latencyMs).toBeGreaterThanOrEqual(0);
-      expect(status.error).toBeUndefined();
-    } else {
-      expect(status.error).toBeDefined();
-      expect(typeof status.error).toBe('string');
-    }
+    expect(status.connected).toBe(true);
+    expect(status.latencyMs).toBeGreaterThanOrEqual(0);
+    expect(status.currentUser).toBe('safe_exam_app');
+    expect(status.error).toBeUndefined();
   });
 });
