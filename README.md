@@ -1,60 +1,132 @@
 # SafeExam — Secure Examination Management Platform
 
-[![Scope](https://img.shields.io/badge/Scope-Personal%20Release%20%26%20Portfolio%20Demo-blue.svg)](docs/roadmap/SAFEEXAM_FINAL_RELEASE_DEFINITION.md)
-[![Automated Tests](https://img.shields.io/badge/Tests-489%20Passed-success.svg)](docs/release/PERSONAL_COMPLETION_VERIFICATION_2026_12_20.md)
-[![Privacy Gate](<https://img.shields.io/badge/Camera%20Privacy%20Gate-Locked%20(Fail--Closed)-lightgrey.svg>)](docs/release/PERSONAL_COMPLETION_VERIFICATION_2026_12_20.md)
+[![CI](https://github.com/MoemenSalem2/safe-exam/actions/workflows/ci.yml/badge.svg)](https://github.com/MoemenSalem2/safe-exam/actions/workflows/ci.yml)
+[![Migrations](https://img.shields.io/badge/Database-19%20Migrations%20%7C%2028%20Tables-blue.svg)](#architecture-overview)
+[![Privacy Gate](<https://img.shields.io/badge/Recording-Disabled%20(Zero%20Video%20Upload)-success.svg>)](#how-safeexam-works)
+[![Docker Quickstart](https://img.shields.io/badge/Docker-One--Command%20Install-2496ED.svg)](#quick-install--run-with-docker-one-command)
 [![License](https://img.shields.io/badge/License-Pending%20Owner%20Decision-lightgrey.svg)](docs/portfolio/GITHUB_REPOSITORY_PRESENTATION.md#3-licensing-decision-owner-approval-required)
 
-A full-stack TypeScript examination management platform built for reliable timed assessments, server-authoritative state, role-scoped access control, and tamper-evident audit logging.
+A full-stack TypeScript examination management platform built for reliable timed assessments, server-authoritative state, strict role-based access control, tamper-evident audit logging, and **zero-recording, on-device proctoring**.
 
-> **Start Here:** [Case Study](docs/portfolio/PORTFOLIO_CASE_STUDY.md) · [Demo Video (3m 45s WebM)](docs/portfolio/safeexam-portfolio-demo-v2.webm) · [All Screenshots (12)](docs/portfolio/SCREENSHOT_INDEX.md) · [Docs Index](docs/README.md) · [Local Demo Guide](docs/release/PORTFOLIO_DEMO_GUIDE.md) · [Contributing](CONTRIBUTING.md)
-
----
-
-## Problem & Purpose
-
-Browser-based exams frequently fail where reliability and fairness matter most: lost answers during short network drops, client-tamperable countdown timers, accidental publication of ungraded exams, and unclear privacy boundaries around monitoring features.
-
-SafeExam models a defensible local-first examination platform built around:
-
-- **Server-authoritative deadlines and attempt states** (`expires_at` enforced in PostgreSQL/Express)
-- **Resilient autosave** with optimistic revision versioning (`version` checks on `attempt_answers`)
-- **Clear separation of duties** across Student, Instructor, and Administrator workflows
-- **Privacy-by-default governance**, keeping camera and recording features locked (`privacy_gate_approved = false`) so standard exams require zero media permissions
+> **Quick Links:** [Docker One-Command Install](#quick-install--run-with-docker-one-command) · [How It Works](#how-safeexam-works) · [Case Study](docs/portfolio/PORTFOLIO_CASE_STUDY.md) · [Demo Video (3m 45s WebM)](docs/portfolio/safeexam-portfolio-demo-v2.webm) · [All Screenshots (12)](docs/portfolio/SCREENSHOT_INDEX.md) · [Docs Index](docs/README.md)
 
 ---
 
-## Main Features
+## Quick Install & Run With Docker (One Command)
 
-- **Authentication & RBAC:** Argon2id password hashing, JWT access tokens, HTTP-only hashed refresh tokens, TOTP MFA enrollment, and strict role-scoped routes.
-- **Exam & Question Authoring:** Time-windowed scheduling, attempt caps, passing benchmarks, preview mode, post-publication structural locking, and four question types (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`, `WRITTEN_RESPONSE` with rubric and max length).
-- **Resilient Exam Delivery:** Instruction confirmation modal, server-authoritative timer, debounced autosave, refresh persistence, temporary offline/reconnect syncing, manual submission, and automated expiry sweeps via `FOR UPDATE SKIP LOCKED`.
-- **Automatic & Manual Grading:** Instant objective grading, written-response draft/finalization workflows, publication gating (blocks publishing while manual grades remain pending), optional solution review, and immutable post-publication grade history.
-- **Administration & Audit Oversight:** Account suspension/reactivation and role updates with confirmation modals, append-only PostgreSQL audit logs with chain/integrity checks, non-camera behavioral telemetry, and fail-closed recording policy status.
+Everything needed to run SafeExam locally—**PostgreSQL 16.16**, **Redis 7**, **automatic database migrations (`001`–`019`)**, **Express API + WebSocket server**, **React SPA with local MediaPipe WASM/TFLite models**, and **NGINX reverse proxy**—is wired into the root [docker-compose.yml](docker-compose.yml). It starts and works immediately after cloning.
+
+### Prerequisites
+
+- **Docker Desktop** or **Docker Engine** with Compose v2 (`docker compose version`)
+- **Git**
+
+### 1. Clone and Start
+
+```bash
+git clone https://github.com/MoemenSalem2/safe-exam.git
+cd safe-exam
+docker compose up -d --build
+```
+
+Docker automatically:
+
+1. Starts isolated `postgres:16.16-alpine` and `redis:7-alpine` containers on an internal network (not exposed publicly).
+2. Runs the one-shot `migrate` container to apply all **19 SQL migrations** (`001`–`019`) and configure the least-privilege `safe_exam_app` runtime role.
+3. Starts the non-root `backend` (`uid=1001`) and `frontend` (`uid=101`) services and waits for health checks.
+4. Launches the NGINX `proxy` on **`http://localhost:8080`** (loopback only, `127.0.0.1:8080`).
+
+### 2. Optional: Seed Synthetic Demo Accounts
+
+To load ready-to-use Student, Instructor, and Administrator accounts plus a sample 4-question exam and graded submission:
+
+```bash
+docker compose exec -w /app/apps/backend backend node dist/scripts/seed-demo.js --generate-password
+```
+
+The script prints an ephemeral password **once** for the four `@demo.safeexam.local` accounts (see [Synthetic Demo Accounts](#synthetic-demo-accounts)).
+
+### 3. Open & Verify
+
+Open **`http://localhost:8080`** in Chrome or Edge. Optional CLI checks:
+
+```bash
+curl http://127.0.0.1:8080/api/v1/health
+# -> {"status":"ok",...,"services":{"database":"connected","redis":"connected"}}
+
+curl -o /dev/null -s -w "%{http_code}\n" http://127.0.0.1:8080/api/v1/metrics
+# -> 404  (Prometheus metrics blocked on the public proxy)
+
+curl -sI http://127.0.0.1:8080/mediapipe/wasm/vision_wasm_internal.wasm
+# -> HTTP/1.1 200 OK  |  Content-Type: application/wasm
+```
+
+> **Ports & Shutdown:** If port `8080` is occupied, start with `APP_HTTP_PORT=8090 docker compose up -d --build` (macOS/Linux) or `$env:APP_HTTP_PORT=8090; docker compose up -d --build` (PowerShell). Stop containers with `docker compose down` — your database volume (`safeexam_app_pg_data`) is preserved automatically.
+
+> **Camera Note on Localhost:** Chrome treats `http://localhost:8080` as a secure context, so webcam-based local detection works over loopback HTTP. For remote hosts or LAN testing, use HTTPS via [infrastructure/docker/docker-compose.prod.yml](infrastructure/docker/docker-compose.prod.yml) or [infrastructure/deployment/Caddyfile.example](infrastructure/deployment/Caddyfile.example).
+
+---
+
+## How SafeExam Works
+
+SafeExam combines a resilient examination workflow with privacy-first integrity controls. **No video or audio is ever recorded, uploaded, streamed, or stored.**
+
+### 1. Exam Authoring, Delivery & Grading Flow
+
+1. **Instructors** create draft exams, configure duration, attempt caps, pass threshold, and optional proctoring lock rules, then add any mix of four question types (`SINGLE_CHOICE`, `MULTIPLE_CHOICE`, `TRUE_FALSE`, `WRITTEN_RESPONSE` with rubric and word limit).
+2. **Publishing & Enrollment:** Once published, exam structure locks to protect fairness. Students are enrolled individually or via dry-run/atomic **CSV/JSON bulk import**.
+3. **Resilient Student Attempts:** Starting an attempt creates a server-authoritative `expires_at` deadline in PostgreSQL. Answers autosave with optimistic revision checking (`version` column on `attempt_answers`), surviving page refreshes and brief network drops.
+4. **Automatic Submission & Grading:** The background `AttemptAutoSubmitWorker` sweeps expired attempts with `FOR UPDATE SKIP LOCKED` and per-attempt savepoints. Objective questions auto-grade instantly; written responses remain pending until finalized by the instructor.
+5. **Publication & Corrections:** Results cannot be published while manual grades are pending. Published scores appear in the student dashboard with breakdowns and feedback, and any post-publication change appends an immutable record to `attempt_grade_history`.
+
+### 2. Local Proctoring & Anti-Cheat Flow (Zero Recording)
+
+In the Docker quickstart (`ALLOW_LOCAL_TESTING_DETECTION=true`, `ALLOW_PRIVACY_GATE_ACTIVATION=false`), local browser-only detection is available for testing while video recording stays **strictly locked off** (`privacy_gate_approved = false`):
+
+- **Strict Readiness Gate:** When camera monitoring is required, the student cannot enter the exam until the camera is active, **exactly one face** is visible, and fullscreen is enabled.
+- **100% On-Device MediaPipe Analysis:** Bundled `BlazeFace` and `EfficientDet-Lite0` TFLite/WASM models run purely inside browser RAM (`/mediapipe/`) to emit structured telemetry events only (no frames leave the device):
+  - Face absence / **multiple faces** (IoU-deduplicated + confidence threshold `0.72` + consecutive-frame streak filter)
+  - Coarse **head-pose looking-away** (`LEFT` / `RIGHT` / `UP` / `DOWN`, sustained streak required)
+  - Visible **mobile phone** detection (consecutive detections + confidence metadata)
+  - Camera failures (permission denied, ended/muted tracks, frozen or black frames) separated from suspicious behavior
+- **Fullscreen, Keyboard & Focus Controls:** Enforces fullscreen mode with Chromium `navigator.keyboard.lock(['Escape'])` (where supported), displays a blocking **red warning modal** when exiting fullscreen, switching tabs, or leaving the page (`20s` warning threshold), and blocks in-tab `getDisplayMedia()` screen sharing with a logged `SCREEN_SHARE_BLOCKED` event.
+- **Right-Click, Copy & Shortcut Guards:** Replaces the exam context menu with a single **`Refresh Page`** option, applies `user-select: none` on question stems (leaving answer inputs editable), hides content under `@media print`, and blocks `copy`/`cut`/`paste`, drag, `Ctrl/Cmd+C/X/V/P/S/U`, `Ctrl+Shift+I/J/C`, `F12`, and `PrintScreen` with a red warning modal and immediate telemetry flush.
+- **Supervisor Unlock Code & Live Review:** Instructors can enable lock-on-violation with an **Argon2id-hashed, write-only** Supervisor Unlock Code (`5/min` rate limit). Critical incidents pause the attempt in `LOCKED_PROCTOR_REVIEW`; the instructor can unlock remotely or cancel with a required reason (`CANCELLED_BY_PROCTOR`) over live WebSocket (`/api/v1/ws/proctoring`).
+- **Non-Video Activity Reports:** Instructors review a structured **Attempt Activity Report** (timestamps, counts for tab switches, fullscreen exits, looking-away, phone detections, blocked screen share, copy attempts, and risk context) exportable as JSON or formula-injection-safe CSV.
+
+### 3. Honest Browser Limitations
+
+Because SafeExam runs in a standard web browser (not a kernel/OS kiosk driver), it **cannot**:
+
+- Block OS-level shortcuts such as `Alt+Tab`, `Win/Cmd+Tab`, or holding `Escape` to force-exit fullscreen.
+- Detect or close external desktop screen-sharing/capture apps (e.g., Discord, AnyDesk, OBS, Zoom).
+- Read URLs or contents of other browser tabs or detect phones outside the webcam field of view.
+- Perform eye-gaze tracking — `BlazeFace` keypoints provide coarse head-pose orientation only.
 
 ---
 
 ## Role Experiences
 
-| Role              | Key Capabilities                                                                                                                                                                                                                                                                       |
-| :---------------- | :------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Student**       | Browse assigned exams and status filters, acknowledge instructions, complete timed exams across all four question types with autosave and refresh/disconnect recovery, submit manually or via deadline auto-submit, and inspect published scores, breakdowns, and instructor feedback. |
-| **Instructor**    | Draft and edit exams, author all four question types with rubrics, enroll students, preview exams, publish via confirmation modal, review objective/manual scores in the gradebook, grade written responses, publish results, and issue audited post-publication corrections.          |
-| **Administrator** | Monitor platform counts and recent immutable activity, manage user status and roles via confirmation modals, inspect and verify append-only audit logs, and confirm the fail-closed recording privacy policy.                                                                          |
+| Role              | Key Capabilities                                                                                                                                                                                                                          |
+| :---------------- | :---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Student**       | View assigned exams, complete readiness checks, take timed exams across all four question types with autosave and refresh recovery, submit manually or via deadline sweep, and inspect published scores, breakdowns, and feedback.        |
+| **Instructor**    | Author and edit draft exams, manage four question types with rubrics, enroll students (individually or bulk CSV/JSON), configure Supervisor Unlock Codes, monitor live events via WebSocket, grade written responses, export CSV reports. |
+| **Administrator** | Monitor platform counts and recent immutable activity, manage user status/roles via confirmation modals, inspect and verify append-only audit logs, configure optional OIDC SSO, and verify the locked recording privacy policy.          |
 
 ---
 
 ## Technology Stack
 
-| Layer                 | Technology                                      | Role                                                              |
-| :-------------------- | :---------------------------------------------- | :---------------------------------------------------------------- |
-| **Monorepo**          | Node.js `>=20`, npm `>=10` workspaces           | `packages/shared`, `apps/backend`, `apps/frontend`                |
-| **Frontend**          | React 18, React Router 6, TypeScript, Vite      | Responsive SPA (desktop, tablet, mobile)                          |
-| **Backend**           | Express, TypeScript, Zod, Helmet, CORS          | Modular monolith API + `AttemptAutoSubmitWorker`                  |
-| **Database**          | PostgreSQL 16 (`pg`)                            | 15 SQL migrations (`001`–`015`), 26 tables, least-privilege roles |
-| **Cache**             | Redis 7 (`ioredis`)                             | Rate limiting, ephemeral session/token coordination               |
-| **Backup Tooling**    | Restic `0.20.0`, PostgreSQL `16.16` clients     | Streaming encrypted dumps & disposable restore drill              |
-| **Quality & Testing** | Vitest, Supertest, Playwright, ESLint, Prettier | Unit, API integration, live Chromium E2E, formatting              |
+| Layer                 | Technology                                          | Role                                                                |
+| :-------------------- | :-------------------------------------------------- | :------------------------------------------------------------------ |
+| **Monorepo**          | Node.js `>=20`, npm `>=10` workspaces               | `packages/shared`, `apps/backend`, `apps/frontend`                  |
+| **Frontend**          | React 18, React Router 7, TypeScript, Vite 8        | Responsive SPA + local `@mediapipe/tasks-vision` WASM/TFLite models |
+| **Backend**           | Express, TypeScript, Zod, Helmet, `ws`, `jose`      | Modular monolith REST API, WS proctoring hub, `AutoSubmitWorker`    |
+| **Database**          | PostgreSQL 16 (`pg`)                                | 19 SQL migrations (`001`–`019`), 28 tables, least-privilege roles   |
+| **Cache & Limits**    | Redis 7 (`ioredis`, `rate-limit-redis`)             | Distributed rate limiting, ephemeral session/token coordination     |
+| **Auth & Security**   | Argon2id, JWT, HTTP-only cookies, TOTP MFA, OIDC    | Password hashing, optional RFC 6238 MFA, forgot/reset, optional SSO |
+| **Ops & Monitoring**  | Docker Compose, NGINX, `prom-client`, Restic `0.20` | One-command quickstart, Prometheus metrics, encrypted DB backups    |
+| **Quality & Testing** | Vitest, Supertest, Playwright, ESLint, Prettier     | 55 test files (`32` backend + `23` frontend), live Chromium E2E     |
 
 ---
 
@@ -64,32 +136,39 @@ SafeExam models a defensible local-first examination platform built around:
 flowchart LR
   subgraph Client["Browser Client"]
     SPA["React 18 + Vite SPA<br/>(Student / Instructor / Admin)"]
+    MP["Local MediaPipe WASM/TFLite<br/>(In-RAM only · No Upload)"]
   end
 
   subgraph Shared["Workspace Contracts"]
     SH["@safe-exam/shared<br/>Zod Schemas · Enums · Constants"]
   end
 
+  subgraph Proxy["NGINX Reverse Proxy"]
+    NGX["nginx:1.27-alpine<br/>CSP · Permissions-Policy · WS Upgrade<br/>(/api/v1/metrics -> 404)"]
+  end
+
   subgraph Backend["Node.js / Express Modular Monolith"]
-    API["REST API (/api/v1)<br/>auth · exam · attempt · grading<br/>telemetry · risk · media · security"]
+    API["REST API (/api/v1) + WS (/api/v1/ws/proctoring)<br/>auth · exam · attempt · grading · bulk-import<br/>telemetry · risk · media · security · sso"]
     WORKER["AttemptAutoSubmitWorker<br/>FOR UPDATE SKIP LOCKED<br/>per-attempt savepoints"]
   end
 
-  subgraph Data["Local Docker Infrastructure (127.0.0.1 only)"]
-    PG[("PostgreSQL 16<br/>15 Migrations · 26 Tables<br/>safe_exam_app / safe_exam_backup")]
+  subgraph Data["Internal Docker Network"]
+    PG[("PostgreSQL 16.16<br/>19 Migrations · 28 Tables<br/>safe_exam_app / safe_exam_backup")]
     REDIS[("Redis 7<br/>Rate Limits & Ephemeral State")]
   end
 
-  subgraph Recovery["Local Backup Tooling"]
+  subgraph Recovery["Backup Tooling"]
     RESTIC["Restic 0.20.0 + pg_dump 16.16<br/>(Disposable Restore Verified)"]
   end
 
-  SPA -->|"HTTPS / HTTP JSON + Cookie"| API
+  SPA --- MP
+  SPA -->|"HTTP/HTTPS + WS"| NGX
+  NGX --> API
   SPA -.->|"imports types & schemas"| SH
   API -.->|"imports validation & enums"| SH
   API -->|"Least-privilege SQL"| PG
-  API -->|"Token & rate-limit state"| REDIS
-  WORKER -->|"Sweeps expired & paused attempts"| PG
+  API -->|"Rate-limit & token state"| REDIS
+  WORKER -->|"Sweeps expired & locked attempts"| PG
   PG -.->|"Read-only pg_dump stream"| RESTIC
 ```
 
@@ -97,9 +176,13 @@ flowchart LR
 
 ```mermaid
 flowchart LR
-  D["Draft Exam<br/>(Settings + 4 Question Types)"] --> A["Assign Students<br/>& Publish (Locked)"]
-  A --> S["Student Starts Attempt<br/>(Server computes expires_at)"]
-  S --> P["Answer & Autosave<br/>(Optimistic version checks)"]
+  D["Draft Exam<br/>(Settings + 4 Question Types<br/>+ Optional Unlock Code)"] --> A["Assign Students<br/>(Manual or Bulk CSV/JSON)<br/>& Publish (Locked)"]
+  A --> G["Readiness Gate<br/>(Fullscreen + Single Face<br/>when required)"]
+  G --> S["Student Starts Attempt<br/>(Server computes expires_at)"]
+  S --> P["Answer & Autosave<br/>(Optimistic version checks<br/>+ Local Telemetry)"]
+  P -->|"Critical Violation"| LOCK["LOCKED_PROCTOR_REVIEW<br/>(Unlock Code / Remote WS<br/>or Cancel + Reason)"]
+  LOCK -->|"Unlocked"| P
+  LOCK -->|"Cancelled"| CANC["CANCELLED_BY_PROCTOR"]
   P -->|"Manual Submit"| SUB["SUBMITTED"]
   P -->|"Deadline Elapsed<br/>(AutoSubmitWorker)"| AUTO["AUTO_SUBMITTED"]
   SUB --> OBJ["Objective Auto-Grading<br/>(SC / MC / TF)"]
@@ -114,7 +197,7 @@ flowchart LR
 
 ## Screenshots
 
-Curated highlights captured at **1440×900** against a clean local stack seeded with synthetic `@demo.safeexam.local` accounts (`privacy_gate_approved = false`, `0` camera calls). View the full **12-screenshot collection**—including locked published-exam views (`03`, `04`), student dashboard (`05`), and student assignments (`12`)—in [docs/portfolio/SCREENSHOT_INDEX.md](docs/portfolio/SCREENSHOT_INDEX.md).
+Curated highlights captured at **1440×900** against a clean local stack seeded with synthetic `@demo.safeexam.local` accounts. View the full **12-screenshot collection**—including locked published-exam views (`03`, `04`), student dashboard (`05`), and student assignments (`12`)—in [docs/portfolio/SCREENSHOT_INDEX.md](docs/portfolio/SCREENSHOT_INDEX.md).
 
 |                                           Login                                           |                                    Instructor Dashboard                                    |
 | :---------------------------------------------------------------------------------------: | :----------------------------------------------------------------------------------------: |
@@ -130,16 +213,11 @@ Curated highlights captured at **1440×900** against a clean local stack seeded 
 
 ---
 
-## Local Installation & Synthetic Demo Setup
+## Alternative Install Options
 
-Full step-by-step instructions and a 5-minute walkthrough are documented in [docs/release/PORTFOLIO_DEMO_GUIDE.md](docs/release/PORTFOLIO_DEMO_GUIDE.md).
+### Manual Local Development (Hot Reload)
 
-### Prerequisites
-
-- **Node.js** `>=20.0.0` and **npm** `>=10.0.0`
-- **Docker** with Compose v2 (`docker compose version`)
-
-### Quickstart
+Use this mode when editing backend or frontend code directly.
 
 ```powershell
 # 1. Copy environment template (PowerShell; use `cp .env.example .env` on macOS/Linux)
@@ -149,31 +227,37 @@ Copy-Item .env.example .env
 npm install
 npm run build
 
-# 3. Start isolated local PostgreSQL 16 and Redis 7 containers (127.0.0.1 loopback only)
+# 3. Start local PostgreSQL 16 and Redis 7 containers (127.0.0.1 loopback only)
 npm run docker:up
 
-# 4. Apply migrations 001–015
+# 4. Apply migrations 001–019
 npm run migrate
 
-# 5. Seed synthetic non-camera demo data (idempotent; prints an ephemeral password once)
+# 5. Seed synthetic demo data (idempotent; prints an ephemeral password once)
 npm run seed:demo -- --generate-password
 ```
 
-> **Windows Port Note:** If Docker fails binding `127.0.0.1:5432` (`EACCES`) because Hyper-V/WinNAT dynamically reserves that port range, set `POSTGRES_PORT=15432` (and update `:5432` to `:15432` in `DATABASE_URL` and `MIGRATION_DATABASE_URL`) inside `.env` before running `npm run docker:up`.
+> **Windows Port Note:** If Docker fails binding `127.0.0.1:5432` (`EACCES`) because Hyper-V/WinNAT reserves that range, set `POSTGRES_PORT=15432` (and update `:5432` to `:15432` in `DATABASE_URL` and `MIGRATION_DATABASE_URL`) inside `.env` before running `npm run docker:up`.
 
 Start the API and SPA in two terminals:
 
 ```bash
-# Terminal 1 — Backend API (http://127.0.0.1:4000, health check: /api/v1/health)
-npm run dev:backend
-
-# Terminal 2 — Frontend SPA (http://127.0.0.1:5173)
-npm run dev:frontend
+npm run dev:backend   # http://127.0.0.1:4000 (health: /api/v1/health)
+npm run dev:frontend  # http://127.0.0.1:5173
 ```
 
-### Synthetic Demo Accounts (`@demo.safeexam.local`)
+### Production-Style Docker Deployment (HTTPS + Hardened Secrets)
 
-All four accounts share the password generated by `npm run seed:demo -- --generate-password` (or your explicit `DEMO_PASSWORD`, minimum 12 characters):
+For internet-facing or server deployments, do **not** use the loopback-only root `docker-compose.yml`. Use [infrastructure/docker/docker-compose.prod.yml](infrastructure/docker/docker-compose.prod.yml) with `.env.production.example`:
+
+- Generates and enforces canonical 32-byte base64url secrets (`JWT_ACCESS_SECRET`, `MEDIA_PLAYBACK_SIGNING_SECRET`, `MFA_ENCRYPTION_KEY_PRIMARY`) and rejects default DB passwords in `NODE_ENV=production`.
+- Supports TLS reverse proxying (see [infrastructure/deployment/Caddyfile.example](infrastructure/deployment/Caddyfile.example)), Prometheus/Alertmanager scraping ([infrastructure/monitoring/](infrastructure/monitoring/)), optional SMTP email reset (`SMTP_HOST`), and optional OIDC SSO (`OIDC_ENABLED`).
+
+---
+
+## Synthetic Demo Accounts (`@demo.safeexam.local`)
+
+All four accounts share the ephemeral password printed once by `seed-demo` (or your explicit `DEMO_PASSWORD`, minimum 12 characters):
 
 - `admin@demo.safeexam.local` — Platform oversight, audit integrity verification, locked privacy policy
 - `instructor@demo.safeexam.local` — Published 4-question demo exam (`30 pts`) & gradebook
@@ -186,34 +270,32 @@ All four accounts share the password generated by `npm run seed:demo -- --genera
 
 | Command                             | Description                                                                |
 | :---------------------------------- | :------------------------------------------------------------------------- |
+| `docker compose up -d --build`      | One-command local full-stack Docker startup (`http://localhost:8080`)      |
+| `docker compose down`               | Stop quickstart containers while preserving PostgreSQL & Redis volumes     |
 | `npm run build`                     | Build `@safe-exam/shared`, `@safe-exam/backend`, and `@safe-exam/frontend` |
-| `npm run typecheck`                 | Run TypeScript `tsc --noEmit` across all workspaces                        |
+| `npm run typecheck`                 | Run TypeScript `tsc --noEmit` across all workspaces (run after `build`)    |
 | `npm run lint`                      | Run ESLint across backend and frontend workspaces                          |
-| `npm run format:check`              | Check Prettier formatting compliance                                       |
-| `npm run format`                    | Format repository files with Prettier                                      |
-| `npm run test`                      | Run backend and frontend Vitest suites                                     |
-| `npm run docker:up` / `docker:down` | Start or stop local PostgreSQL/Redis containers (preserves volumes)        |
-| `npm run docker:logs`               | Stream local PostgreSQL and Redis container logs                           |
-| `npm run migrate`                   | Run pending PostgreSQL migrations (`001`–`015`)                            |
-| `npm run seed:demo`                 | Idempotently seed synthetic portfolio demonstration data                   |
+| `npm run format:check` / `format`   | Check or fix Prettier formatting across the repository                     |
+| `npm run test`                      | Run backend (`32` files) and frontend (`23` files) Vitest suites           |
+| `npm run docker:up` / `docker:down` | Start or stop dev-mode PostgreSQL/Redis containers (preserves volumes)     |
+| `npm run migrate`                   | Run pending PostgreSQL migrations (`001`–`019`)                            |
+| `npm run seed:demo`                 | Idempotently seed synthetic demo accounts and sample exam                  |
 
 ---
 
-## Functional Testing Summary (`2026-12-20`)
+## Testing & Verification Summary
 
-Full command outputs, defect fixes, and environment details are recorded in [docs/release/PERSONAL_COMPLETION_VERIFICATION_2026_12_20.md](docs/release/PERSONAL_COMPLETION_VERIFICATION_2026_12_20.md).
-
-- **Static & Build Gates:** `format:check`, `lint`, `typecheck`, and `build` (`223` Vite modules) all exited `0`.
-- **Automated Suites:** **489 tests passed** across **43 test files** (`@safe-exam/backend`: `27` files / `370` tests from `2026-12-20` baseline; `@safe-exam/frontend`: `16` files / `119` tests after adding the `.data-table .badge` single-line regression test; `0` failed, `0` skipped).
-- **Live Browser Validation (Headless Chromium):** **12/12** end-to-end lifecycle checks passed (`0` page errors, `0` HTTP `>=500`, `0` `getUserMedia` calls), plus **9/9** keyboard/validation/error spot-checks and `0` horizontal overflows across `36` Desktop (`1920x1080`), Tablet (`768x1024`), and Mobile (`390x844`) route checks.
-- **Disposable Startup & Recovery Drill:** Clean `postgres:16.16-alpine` + `redis:7-alpine` startup (`15` migrations, `26` tables, idempotent `seed:demo`) and encrypted Restic `0.20.0` + `pg_dump`/`pg_restore` `16.16` stream restore into a fresh disposable DB with least-privilege role verification (`safe_exam_app`, `safe_exam_backup`).
+- **Docker Quickstart (verified live):** Clean `docker compose up -d --build` booted `postgres:16.16-alpine`, `redis:7-alpine`, one-shot `migrate` (`19` migrations, `28` tables, `SYSTEM_DEFAULT` `privacy_gate_approved = f`), non-root `backend` (`uid=1001`), non-root `frontend` (`uid=101`), and `proxy` on `http://127.0.0.1:8080`. Verified `/api/v1/health` (`200`, DB + Redis connected), `/api/v1/metrics` (`404`), `/mediapipe/wasm/vision_wasm_internal.wasm` (`200`, `application/wasm`), `POST /api/v1/recordings/sessions` (`401`), `seed-demo.js` execution, and browser sign-in to the Instructor workspace with zero console errors.
+- **Automated Suites (current repo):** `55` test files (`32` backend + `23` frontend). Prior full suite passed **540/540** (`389` backend + `151` frontend), followed by targeted additions in `faceDedupAndGate.test.ts` and `copyAndContextMenu.test.tsx` (`23/23` frontend files passed).
+- **CI Pipeline:** [.github/workflows/ci.yml](.github/workflows/ci.yml) runs `format:check`, `lint`, `build`, `typecheck`, `npm audit --omit=dev --audit-level=high`, `migrate`, Playwright Chromium install, and backend/frontend test suites on every push and PR to `main`.
+- **Historical Functional Baseline (`2026-12-20`):** Recorded in [docs/release/PERSONAL_COMPLETION_VERIFICATION_2026_12_20.md](docs/release/PERSONAL_COMPLETION_VERIFICATION_2026_12_20.md) (`489` tests, `12/12` E2E lifecycle checks, `36` responsive checks, disposable Restic `0.20.0` restore drill).
 
 ---
 
 ## Backup & Recovery Documentation
 
 - [docs/deployment/DATABASE_BACKUP_AND_RECOVERY.md](docs/deployment/DATABASE_BACKUP_AND_RECOVERY.md) — Core PostgreSQL backup and recovery procedures
-- [docs/deployment/OFFSITE_BACKUP_AND_RESTORE.md](docs/deployment/OFFSITE_BACKUP_AND_RESTORE.md) — Restic `0.20.0` + S3-compatible architecture (optional for local demos)
+- [docs/deployment/OFFSITE_BACKUP_AND_RESTORE.md](docs/deployment/OFFSITE_BACKUP_AND_RESTORE.md) — Restic `0.20.0` + S3-compatible architecture
 - [docs/deployment/DISASTER_RECOVERY_RUNBOOK.md](docs/deployment/DISASTER_RECOVERY_RUNBOOK.md) — Role recreation, grant re-application, and restore validation runbook
 - [docs/deployment/BACKUP_SECURITY_AND_RETENTION.md](docs/deployment/BACKUP_SECURITY_AND_RETENTION.md) — Encryption, credential isolation, and retention notes
 
@@ -223,48 +305,50 @@ Full command outputs, defect fixes, and environment details are recorded in [doc
 
 ```text
 safe-exam/
+├── docker-compose.yml              # One-command local full-stack Docker quickstart (:8080)
 ├── apps/
-│   ├── backend/         # Express modular monolith, migrations (001–015), workers, scripts, tests
-│   └── frontend/        # React 18 SPA, layouts, student/instructor/admin pages, tests
+│   ├── backend/                    # Express API, WS hub, migrations (001–019), workers, tests
+│   └── frontend/                   # React 18 SPA, local MediaPipe WASM/TFLite, pages, tests
 ├── packages/
-│   └── shared/          # Shared Zod schemas, enums, API contracts, constants
+│   └── shared/                     # Shared Zod schemas, enums, API contracts, constants
+├── extensions/
+│   └── safeexam-companion/         # Optional prototype companion extension evaluation
 ├── infrastructure/
-│   ├── docker/          # Local dev Compose, staging/rehearsal configs, Dockerfiles
-│   └── backup/          # Restic 0.20.0 + pg_dump 16.16 runner & SQL grant scripts
+│   ├── docker/                     # Dev, UAT, and production Compose files & Dockerfiles
+│   ├── nginx/                      # Quickstart, UAT, prod, and SPA NGINX configs
+│   ├── deployment/                 # Caddyfile example
+│   ├── monitoring/                 # Prometheus & Alertmanager config examples
+│   └── backup/                     # Restic 0.20.0 + pg_dump 16.16 runner & SQL grant scripts
 ├── docs/
-│   ├── portfolio/       # Case study, screenshot index, demo script, copy, screenshots
-│   ├── release/         # Portfolio demo guide & dated verification reports
-│   ├── roadmap/         # Completion roadmap, inventory, work register, release definition
-│   └── deployment/      # Backup, recovery, and operational runbooks
-├── .env.example         # Root environment variable template
-└── package.json         # npm workspaces root scripts
+│   ├── portfolio/                  # Case study, screenshot index, demo script, copy, screenshots
+│   ├── release/                    # Portfolio demo guide & dated verification reports
+│   ├── roadmap/                    # Completion roadmap, inventory, work register, release definition
+│   └── deployment/                 # Backup, recovery, and operational runbooks
+├── .env.example                    # Root environment variable template
+└── package.json                    # npm workspaces root scripts
 ```
 
 ---
 
 ## Known Limitations
 
-- **Default Non-Camera Scope:** Camera and microphone features remain locked behind `privacy_gate_approved = false` (`DISABLED_PENDING_DPO_APPROVAL`). Physical webcam and handheld-phone detection (`R09`) were not tested on real hardware and are excluded from the default demonstration.
-- **Functional vs. Security Verification:** Passing functional and integration tests verifies application behavior and regressions; it does not substitute for an independent penetration test or formal institutional privacy/DPIA audit.
-- **Local Single-Host Scope:** Public VPS hosting, domain/CA TLS certificates, external SMTP, and remote S3 storage are optional future decisions outside this personal local release.
-- **Video Format & Narration:** `safeexam-portfolio-demo-v2.webm` is delivered as a silent captioned VP9 WebM (`27.27 MB`, `3m 45s`) because the locally available Playwright `ffmpeg-1013` binary lacks H.264/MP4 and audio encoders. Optional MP4 transcoding and voice-over commands are included in [docs/portfolio/DEMO_RECORDING_SCRIPT.md](docs/portfolio/DEMO_RECORDING_SCRIPT.md).
+- **Zero Video Recording:** Recording playback, streaming, and downloads remain locked behind `privacy_gate_approved = false` (`DISABLED_PENDING_DPO_APPROVAL`). Only structured non-video telemetry events are recorded when `ALLOW_LOCAL_TESTING_DETECTION=true`.
+- **Browser Proctoring Boundaries:** Web apps cannot block OS-level app switching (`Alt+Tab`), prevent forced fullscreen exit via holding `Escape`, detect OS-level screen sharing apps, or perform true eye-gaze tracking.
+- **Functional vs. Independent Security Review:** Automated and manual tests do not replace an external penetration test or formal institutional DPIA/legal review.
+- **Video Format & Narration:** `safeexam-portfolio-demo-v2.webm` is a silent captioned VP9 WebM (`27.27 MB`, `3m 45s`). Optional MP4 transcoding and voice-over instructions live in [docs/portfolio/DEMO_RECORDING_SCRIPT.md](docs/portfolio/DEMO_RECORDING_SCRIPT.md).
 
 ---
 
 ## Documentation & Portfolio Links
 
-- [docs/README.md](docs/README.md) — Full documentation index (getting started, architecture, testing, deployment, recovery, and archived history)
+- [docs/README.md](docs/README.md) — Full documentation index
 - [docs/portfolio/FINAL_PORTFOLIO_HANDOVER.md](docs/portfolio/FINAL_PORTFOLIO_HANDOVER.md) — Asset summary and employer presentation checklist
-- [docs/portfolio/safeexam-portfolio-demo-v2.webm](docs/portfolio/safeexam-portfolio-demo-v2.webm) — Polished 10-scene walkthrough video (`1280×720` VP9 WebM, `3m 45s`, `27.27 MB`, silent with title cards & captions)
-- [docs/portfolio/PORTFOLIO_CASE_STUDY.md](docs/portfolio/PORTFOLIO_CASE_STUDY.md) — Architecture decisions, functional challenges, autosave/grading design, testing, and lessons learned
-- [docs/portfolio/SCREENSHOT_INDEX.md](docs/portfolio/SCREENSHOT_INDEX.md) — Annotated index of all 12 portfolio screenshots (draft & published states)
-- [docs/portfolio/DEMO_RECORDING_SCRIPT.md](docs/portfolio/DEMO_RECORDING_SCRIPT.md) — 10-scene narration script and optional MP4/voice-over transcoding commands
-- [docs/portfolio/PROJECT_DESCRIPTION.md](docs/portfolio/PROJECT_DESCRIPTION.md) — One-liner, short summary, LinkedIn copy, and CV bullets
-- [docs/portfolio/GITHUB_REPOSITORY_PRESENTATION.md](docs/portfolio/GITHUB_REPOSITORY_PRESENTATION.md) — Proposed GitHub repo metadata, topics, and licensing options
+- [docs/portfolio/PORTFOLIO_CASE_STUDY.md](docs/portfolio/PORTFOLIO_CASE_STUDY.md) — Engineering motivation, architecture, and lessons learned
+- [docs/portfolio/SCREENSHOT_INDEX.md](docs/portfolio/SCREENSHOT_INDEX.md) — Annotated index of all 12 screenshots
+- [docs/portfolio/DEMO_RECORDING_SCRIPT.md](docs/portfolio/DEMO_RECORDING_SCRIPT.md) — 10-scene narration script
+- [docs/portfolio/PROJECT_DESCRIPTION.md](docs/portfolio/PROJECT_DESCRIPTION.md) — Short summary, LinkedIn copy, and CV bullets
+- [docs/portfolio/GITHUB_REPOSITORY_PRESENTATION.md](docs/portfolio/GITHUB_REPOSITORY_PRESENTATION.md) — Metadata, topics, and licensing options
 - [docs/portfolio/GITHUB_RELEASE_DRAFT.md](docs/portfolio/GITHUB_RELEASE_DRAFT.md) — Draft GitHub release notes (`v0.1.0-portfolio`)
-- [docs/portfolio/GITHUB_RELEASE_FILE_MANIFEST.md](docs/portfolio/GITHUB_RELEASE_FILE_MANIFEST.md) — Public vs. local file classification manifest
-- [docs/portfolio/FINAL_OWNER_DECISIONS.md](docs/portfolio/FINAL_OWNER_DECISIONS.md) — Pending owner decisions table (license, contact, video, history)
-- [docs/portfolio/GITHUB_PUBLICATION_CHECKLIST.md](docs/portfolio/GITHUB_PUBLICATION_CHECKLIST.md) — Owner-controlled pre-publish checklist
 - [docs/release/PORTFOLIO_DEMO_GUIDE.md](docs/release/PORTFOLIO_DEMO_GUIDE.md) — Step-by-step local startup and walkthrough guide
 - [CONTRIBUTING.md](CONTRIBUTING.md) · [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) · [CHANGELOG.md](CHANGELOG.md)
 

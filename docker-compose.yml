@@ -1,0 +1,147 @@
+# One-command local Docker quickstart for SafeExam (works out of the box after clone).
+# Loopback-only on http://localhost:8080 (dedicated project name: zero collision with dev/UAT/prod stacks).
+# For internet-facing production with TLS and strong secrets, use infrastructure/docker/docker-compose.prod.yml.
+
+name: safeexam-app
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${MIGRATION_POSTGRES_USER:-safe_exam_dev}
+      POSTGRES_PASSWORD: ${MIGRATION_POSTGRES_PASSWORD:-safe_exam_dev_secret_change_me}
+      POSTGRES_DB: ${POSTGRES_DB:-safe_exam_db}
+    volumes:
+      - safeexam_app_pg_data:/var/lib/postgresql/data
+    networks:
+      - safeexam_app_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    volumes:
+      - safeexam_app_redis_data:/data
+    networks:
+      - safeexam_app_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 5s
+
+  migrate:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.backend
+    restart: "no"
+    working_dir: /app/apps/backend
+    command: ["node", "dist/config/migrator.js"]
+    environment:
+      NODE_ENV: development
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-safe_exam_db}
+      MIGRATION_POSTGRES_USER: ${MIGRATION_POSTGRES_USER:-safe_exam_dev}
+      MIGRATION_POSTGRES_PASSWORD: ${MIGRATION_POSTGRES_PASSWORD:-safe_exam_dev_secret_change_me}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+    networks:
+      - safeexam_app_internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.backend
+    restart: unless-stopped
+    environment:
+      NODE_ENV: development
+      PORT: 4000
+      CORS_ORIGIN: http://localhost:${APP_HTTP_PORT:-8080},http://127.0.0.1:${APP_HTTP_PORT:-8080}
+      APP_PUBLIC_URL: http://localhost:${APP_HTTP_PORT:-8080}
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      POSTGRES_DB: ${POSTGRES_DB:-safe_exam_db}
+      POSTGRES_USER: ${POSTGRES_USER:-safe_exam_app}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-safe_exam_app_runtime_secret}
+      MIGRATION_POSTGRES_USER: ${MIGRATION_POSTGRES_USER:-safe_exam_dev}
+      MIGRATION_POSTGRES_PASSWORD: ${MIGRATION_POSTGRES_PASSWORD:-safe_exam_dev_secret_change_me}
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      REDIS_URL: redis://redis:6379
+      STORAGE_VAULT_PATH: /var/lib/safeexam/storage/vault
+      STORAGE_TEMP_PATH: /var/lib/safeexam/storage/staging
+      # Recording remains strictly locked off; local detection runs purely in browser RAM
+      ALLOW_PRIVACY_GATE_ACTIVATION: "false"
+      ALLOW_LOCAL_TESTING_DETECTION: "true"
+    volumes:
+      - safeexam_app_media_vault:/var/lib/safeexam/storage
+    networks:
+      - safeexam_app_internal
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/api/v1/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+
+  frontend:
+    build:
+      context: .
+      dockerfile: infrastructure/docker/Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: /api/v1
+    restart: unless-stopped
+    networks:
+      - safeexam_app_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  proxy:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${APP_HTTP_PORT:-8080}:80"
+    volumes:
+      - ./infrastructure/nginx/nginx.quickstart.conf:/etc/nginx/conf.d/default.conf:ro
+    networks:
+      - safeexam_app_internal
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+networks:
+  safeexam_app_internal:
+    driver: bridge
+
+volumes:
+  safeexam_app_pg_data:
+  safeexam_app_redis_data:
+  safeexam_app_media_vault:
