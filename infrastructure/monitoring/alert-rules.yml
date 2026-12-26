@@ -1,0 +1,76 @@
+groups:
+  - name: safeexam-availability
+    rules:
+      - alert: SafeExamBackendDown
+        expr: up{job="safeexam-backend"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: SafeExam backend scrape target is unreachable
+          description: Prometheus could not scrape /api/v1/metrics for over 1 minute.
+
+      - alert: SafeExamHigh5xxRate
+        expr: |
+          (
+            sum(rate(safeexam_http_requests_total{status_code=~"5.."}[5m]))
+            /
+            clamp_min(sum(rate(safeexam_http_requests_total[5m])), 0.001)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: SafeExam HTTP 5xx error rate exceeds 5%
+          description: Sustained server errors detected across the last 5 minutes.
+
+      - alert: SafeExamDatabaseDisconnected
+        expr: safeexam_service_up{service="database"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: SafeExam PostgreSQL dependency is disconnected
+          description: Backend health gauge reports database connectivity failure.
+
+      - alert: SafeExamRedisDisconnected
+        expr: safeexam_service_up{service="redis"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: SafeExam Redis dependency is disconnected
+          description: MFA rate limiting fails closed with HTTP 503 while Redis is unavailable.
+
+  - name: safeexam-performance-and-backup
+    rules:
+      - alert: SafeExamHighP95Latency
+        expr: |
+          histogram_quantile(
+            0.95,
+            sum by (le) (rate(safeexam_http_request_duration_seconds_bucket[5m]))
+          ) > 1.5
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: SafeExam p95 HTTP latency exceeds 1.5s
+          description: Request latency has remained elevated for 10 minutes.
+
+      - alert: SafeExamHighMemoryUsage
+        expr: safeexam_process_resident_memory_bytes{job="safeexam-backend"} > 750 * 1024 * 1024
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: SafeExam backend RSS memory exceeds 750 MiB
+          description: Investigate potential memory growth or oversized upload buffering.
+
+      - alert: SafeExamBackupStale
+        expr: (time() - safeexam_last_verified_backup_timestamp_seconds) > 26 * 3600
+        for: 15m
+        labels:
+          severity: critical
+        annotations:
+          summary: SafeExam verified backup is older than 26 hours
+          description: Confirm scheduled Restic backup and verify.sh execution immediately.

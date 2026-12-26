@@ -1,0 +1,11 @@
+[Unit]
+Description=Daily SafeExam Encrypted Off-Site PostgreSQL Backup Timer (%i)
+
+[Timer]
+# Proposed daily backup at 02:15 UTC (confirm final RPO/schedule with University IT)
+OnCalendar=*-*-* 02:15:00 UTC
+Persistent=true
+RandomizedDelaySec=300
+
+[Install]
+WantedBy=timers.target

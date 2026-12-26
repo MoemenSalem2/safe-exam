@@ -4,13 +4,13 @@ This directory provides Docker Compose definitions for running local PostgreSQL 
 
 ## Services
 
-| Service        | Image                | Local Port       | Volume                 | Healthcheck      |
-| :------------- | :------------------- | :--------------- | :--------------------- | :--------------- |
-| **PostgreSQL** | `postgres:16-alpine` | `127.0.0.1:5432` | `safe_exam_pg_data`    | `pg_isready`     |
-| **Redis**      | `redis:7-alpine`     | `127.0.0.1:6379` | `safe_exam_redis_data` | `redis-cli ping` |
+| Service        | Image                | Local Port                         | Volume                 | Healthcheck      |
+| :------------- | :------------------- | :--------------------------------- | :--------------------- | :--------------- |
+| **PostgreSQL** | `postgres:16-alpine` | `127.0.0.1:${POSTGRES_PORT:-5432}` | `safe_exam_pg_data`    | `pg_isready`     |
+| **Redis**      | `redis:7-alpine`     | `127.0.0.1:${REDIS_PORT:-6379}`    | `safe_exam_redis_data` | `redis-cli ping` |
 
 > [!IMPORTANT]
-> Both services are explicitly bound to the loopback interface (`127.0.0.1`) to ensure they are never exposed to external network interfaces.
+> Both services are explicitly bound to the loopback interface (`127.0.0.1`) to ensure they are never exposed to external network interfaces. On Windows hosts where TCP port `5432` falls inside a Hyper-V/WinNAT dynamic exclusion range (`EACCES`), set `POSTGRES_PORT=15432` (and update `:5432` to `:15432` in `DATABASE_URL` and `MIGRATION_DATABASE_URL`) in `.env` before starting Compose.
 
 ## Operational Commands
 

@@ -7,29 +7,36 @@ describe('Database Schema, Relations & Catalog Integrity', () => {
   });
 
   // Approved classification:
-  // - 19 domain tables
+  // - 24 domain tables (including mfa tables, attempt_grade_history, technical_incidents, recording_privacy_policies)
   // - 1 supporting transactional outbox table
   // - 1 migration framework tracking table
-  // Total: 21 tables in public schema
+  // Total: 26 tables in public schema
   const EXPECTED_DOMAIN_TABLES = [
-    // 3.1 Identity, Authentication & RBAC (4)
+    // 3.1 Identity, Authentication & RBAC (6)
     'users',
     'roles',
     'user_roles',
     'refresh_tokens',
+    'mfa_login_challenges',
+    'mfa_recovery_codes',
+    'password_reset_tokens',
+    'sso_identities',
     // 3.2 Examination Configuration & Question Management (4)
     'exams',
     'exam_assignments',
     'questions',
     'answer_options',
-    // 3.3 Examination Execution, State Machine & Grading (2)
+    // 3.3 Examination Execution, State Machine & Grading (3)
     'exam_attempts',
     'attempt_answers',
-    // 3.4 Behavioral Telemetry & Risk Scoring (3)
+    'attempt_grade_history',
+    // 3.4 Behavioral Telemetry, Risk Scoring & Technical Incidents (4)
     'attempt_events',
     'risk_assessments',
     'risk_assessment_factors',
-    // 3.5 Media Recording, Chunk Ingestion & Storage (2)
+    'technical_incidents',
+    // 3.5 Media Recording, Privacy Policy, Chunk Ingestion & Storage (3)
+    'recording_privacy_policies',
     'exam_recordings',
     'recording_chunks',
     // 3.6 Access Grants & Defensive Auditing (4)
@@ -50,37 +57,31 @@ describe('Database Schema, Relations & Catalog Integrity', () => {
     expect(res.rows[0].session_user).toBe('safe_exam_app');
   });
 
-  it('should have exactly 21 tables: 19 domain tables, 1 supporting outbox table, and 1 migration table', async () => {
+  it('should have exactly 28 tables: 26 domain tables, 1 supporting outbox table, and 1 migration table', async () => {
     // Physical table catalog verification via pg_tables
     const res = await pool.query<{ table_name: string }>(`
       SELECT tablename AS table_name 
       FROM pg_tables 
       WHERE schemaname = 'public'
-      ORDER BY tablename;
+      ORDER BY table_name;
     `);
 
     const tableNames = res.rows.map(r => r.table_name);
 
-    // 1. Verify exactly 19 domain tables
-    expect(EXPECTED_DOMAIN_TABLES.length).toBe(19);
+    expect(EXPECTED_DOMAIN_TABLES.length).toBe(26);
     for (const expectedTable of EXPECTED_DOMAIN_TABLES) {
       expect(tableNames).toContain(expectedTable);
     }
 
-    // 2. Verify 1 supporting outbox table
     expect(tableNames).toContain(EXPECTED_OUTBOX_TABLE);
 
-    // 3. Total application data tables = 20
     const applicationDataTables = [...EXPECTED_DOMAIN_TABLES, EXPECTED_OUTBOX_TABLE];
-    expect(applicationDataTables.length).toBe(20);
+    expect(applicationDataTables.length).toBe(27);
 
-    // 4. Verify 1 migration framework table
     expect(tableNames).toContain(EXPECTED_FRAMEWORK_TABLE);
 
-    // 5. Total tables in database = exactly 21
-    expect(tableNames.length).toBe(21);
+    expect(tableNames.length).toBe(28);
 
-    // 6. Verify least-privilege view on information_schema.tables (safe_exam_app has access to 20 application tables, 0 on _migrations)
     const infoRes = await pool.query<{ table_name: string }>(`
       SELECT table_name 
       FROM information_schema.tables 
@@ -89,7 +90,7 @@ describe('Database Schema, Relations & Catalog Integrity', () => {
       ORDER BY table_name;
     `);
     const appTableNames = infoRes.rows.map(r => r.table_name);
-    expect(appTableNames.length).toBe(20);
+    expect(appTableNames.length).toBe(27);
     expect(appTableNames).not.toContain(EXPECTED_FRAMEWORK_TABLE);
   });
 
@@ -157,6 +158,10 @@ describe('Database Schema, Relations & Catalog Integrity', () => {
       'recording_chunks.idx_recording_chunks_lookup',
       'recording_access_grants.idx_access_grants_lookup',
       'authorization_outbox.idx_auth_outbox_unprocessed',
+      'mfa_login_challenges.idx_mfa_login_challenges_user',
+      'mfa_login_challenges.idx_mfa_login_challenges_user_created',
+      'mfa_login_challenges.idx_mfa_login_challenges_expiry',
+      'mfa_recovery_codes.idx_mfa_recovery_user_unused',
     ];
 
     for (const expectedIndex of expectedIndexes) {
@@ -295,5 +300,81 @@ describe('Database Schema, Relations & Catalog Integrity', () => {
         AND constraint_name = 'chk_users_active_password';
     `);
     expect(conRes.rows.length).toBe(1);
+  });
+
+  it('should verify MFA schema additions and check constraints on users and MFA domain tables', async () => {
+    // 1. Verify users table MFA constraints
+    const userConRes = await pool.query<{ conname: string }>(`
+      SELECT conname
+      FROM pg_constraint
+      WHERE conrelid = 'public.users'::regclass
+        AND conname IN (
+          'chk_users_mfa_consistency',
+          'chk_users_inactive_mfa_prohibited',
+          'chk_users_mfa_pending_consistency',
+          'chk_users_last_totp_step_non_negative'
+        )
+      ORDER BY conname;
+    `);
+    const userConstraints = userConRes.rows.map(r => r.conname);
+    expect(userConstraints).toEqual([
+      'chk_users_inactive_mfa_prohibited',
+      'chk_users_last_totp_step_non_negative',
+      'chk_users_mfa_consistency',
+      'chk_users_mfa_pending_consistency',
+    ]);
+
+    // 2. Verify mfa_login_challenges check constraints
+    const challengeConRes = await pool.query<{ conname: string }>(`
+      SELECT conname
+      FROM pg_constraint
+      WHERE conrelid = 'public.mfa_login_challenges'::regclass
+        AND conname IN (
+          'chk_mfa_challenge_attempts',
+          'chk_mfa_challenge_max_attempts',
+          'chk_mfa_challenge_consumed',
+          'chk_mfa_challenge_exhausted',
+          'chk_mfa_challenge_lifetime'
+        )
+      ORDER BY conname;
+    `);
+    const challengeConstraints = challengeConRes.rows.map(r => r.conname);
+    expect(challengeConstraints).toEqual([
+      'chk_mfa_challenge_attempts',
+      'chk_mfa_challenge_consumed',
+      'chk_mfa_challenge_exhausted',
+      'chk_mfa_challenge_lifetime',
+      'chk_mfa_challenge_max_attempts',
+    ]);
+
+    // 3. Verify mfa_recovery_codes constraints
+    const recoveryConRes = await pool.query<{ conname: string }>(`
+      SELECT conname
+      FROM pg_constraint
+      WHERE conrelid = 'public.mfa_recovery_codes'::regclass
+        AND conname IN (
+          'chk_mfa_recovery_code_selector',
+          'chk_mfa_recovery_codes_used',
+          'uq_mfa_recovery_user_selector'
+        )
+      ORDER BY conname;
+    `);
+    const recoveryConstraints = recoveryConRes.rows.map(r => r.conname);
+    expect(recoveryConstraints).toContain('chk_mfa_recovery_code_selector');
+    expect(recoveryConstraints).toContain('chk_mfa_recovery_codes_used');
+    expect(recoveryConstraints).toContain('uq_mfa_recovery_user_selector');
+
+    // 4. Verify ON DELETE CASCADE foreign keys from MFA tables to users
+    const fkRes = await pool.query<{ table_name: string; delete_rule: string }>(`
+      SELECT tc.table_name, rc.delete_rule
+      FROM information_schema.table_constraints AS tc
+      JOIN information_schema.referential_constraints AS rc ON tc.constraint_name = rc.constraint_name
+      WHERE tc.table_schema = 'public'
+        AND tc.table_name IN ('mfa_login_challenges', 'mfa_recovery_codes');
+    `);
+    expect(fkRes.rows.length).toBe(2);
+    for (const fk of fkRes.rows) {
+      expect(fk.delete_rule).toBe('CASCADE');
+    }
   });
 });

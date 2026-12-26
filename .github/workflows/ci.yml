@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Format, Lint, Typecheck, Build, Audit & Test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    services:
+      postgres:
+        image: postgres:16.16-alpine
+        env:
+          POSTGRES_USER: safe_exam_dev
+          POSTGRES_PASSWORD: ci_postgres_dev_password_only
+          POSTGRES_DB: safe_exam_db
+        ports:
+          - 127.0.0.1:5432:5432
+        options: >-
+          --health-cmd "pg_isready -U safe_exam_dev -d safe_exam_db"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+      redis:
+        image: redis:7-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      NODE_ENV: test
+      ALLOW_PRIVACY_GATE_ACTIVATION: 'false'
+      POSTGRES_HOST: 127.0.0.1
+      POSTGRES_PORT: 5432
+      POSTGRES_USER: safe_exam_app
+      POSTGRES_PASSWORD: safe_exam_app_runtime_secret
+      POSTGRES_DB: safe_exam_db
+      MIGRATION_POSTGRES_USER: safe_exam_dev
+      MIGRATION_POSTGRES_PASSWORD: ci_postgres_dev_password_only
+      DATABASE_URL: postgresql://safe_exam_app:safe_exam_app_runtime_secret@127.0.0.1:5432/safe_exam_db
+      MIGRATION_DATABASE_URL: postgresql://safe_exam_dev:ci_postgres_dev_password_only@127.0.0.1:5432/safe_exam_db
+      REDIS_HOST: 127.0.0.1
+      REDIS_PORT: 6379
+      REDIS_URL: redis://127.0.0.1:6379
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Lint workspaces
+        run: npm run lint
+
+      - name: Typecheck workspaces
+        run: npm run typecheck
+
+      - name: Build workspaces
+        run: npm run build
+
+      - name: Audit production dependencies
+        run: npm audit --omit=dev --audit-level=high
+
+      - name: Run database migrations
+        run: npm run migrate
+
+      - name: Install Playwright Chromium for backend E2E
+        run: npx --workspace=@safe-exam/backend playwright install --with-deps chromium
+
+      - name: Run backend tests
+        run: npm run test --workspace=@safe-exam/backend
+
+      - name: Run frontend tests
+        run: npm run test --workspace=@safe-exam/frontend

@@ -1,21 +1,20 @@
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import pg from 'pg';
 import { migrationPool, closeDatabasePool } from '../src/config/database.js';
+import { env } from '../src/config/env.js';
 
 const { Pool } = pg;
 
 describe('Audit-Table Security, Least-Privilege Role Model & Immutability', () => {
   // 1. Connection pool using the actual unprivileged runtime application role
   const appPool = new Pool({
-    connectionString:
-      'postgresql://safe_exam_app:safe_exam_app_runtime_secret@127.0.0.1:5432/safe_exam_db',
+    connectionString: `postgresql://${encodeURIComponent(env.POSTGRES_USER)}:${encodeURIComponent(env.POSTGRES_PASSWORD)}@${env.POSTGRES_HOST}:${env.POSTGRES_PORT}/${env.POSTGRES_DB}`,
     max: 5,
   });
 
   // 2. Connection pool using an unintended unprivileged role with no audit grants
   const unprivilegedPool = new Pool({
-    connectionString:
-      'postgresql://safe_exam_unprivileged:safe_exam_unprivileged_secret@127.0.0.1:5432/safe_exam_db',
+    connectionString: `postgresql://safe_exam_unprivileged:safe_exam_unprivileged_secret@${env.POSTGRES_HOST}:${env.POSTGRES_PORT}/${env.POSTGRES_DB}`,
     max: 2,
   });
 
@@ -302,7 +301,7 @@ describe('Audit-Table Security, Least-Privilege Role Model & Immutability', () =
     // 1. Provision a temporary non-superuser role with explicit DML table grants
     const testRole = 'safe_exam_trigger_tester';
     const testPass = 'temp_trigger_tester_secret';
-    const testConnStr = `postgresql://${testRole}:${testPass}@127.0.0.1:5432/safe_exam_db`;
+    const testConnStr = `postgresql://${testRole}:${testPass}@${env.POSTGRES_HOST}:${env.POSTGRES_PORT}/${env.POSTGRES_DB}`;
 
     await migrationPool.query(`
       DO $$
@@ -422,10 +421,14 @@ describe('Audit-Table Security, Least-Privilege Role Model & Immutability', () =
       ORDER BY c.relname, t.tgname;
     `);
 
-    expect(trigRes.rows.length).toBe(6);
+    expect(trigRes.rows.length).toBe(8);
     const triggerNames = trigRes.rows.map(r => `${r.relname}.${r.tgname}`);
     expect(triggerNames).toContain('audit_logs.trg_protect_audit_logs');
     expect(triggerNames).toContain('audit_logs.trg_protect_truncate_audit_logs');
+    expect(triggerNames).toContain('attempt_grade_history.trg_protect_attempt_grade_history');
+    expect(triggerNames).toContain(
+      'attempt_grade_history.trg_protect_truncate_attempt_grade_history'
+    );
     expect(triggerNames).toContain('recording_cleanup_audits.trg_protect_recording_cleanup_audits');
     expect(triggerNames).toContain('recording_cleanup_audits.trg_protect_truncate_cleanup_audits');
     expect(triggerNames).toContain('video_playback_audits.trg_protect_truncate_video_audits');

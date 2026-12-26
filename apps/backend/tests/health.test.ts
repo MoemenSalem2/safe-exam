@@ -36,11 +36,25 @@ describe('Backend Infrastructure & Health Endpoint Smoke Tests', () => {
     expect(res.body.error).toHaveProperty('timestamp');
   });
 
-  it('GET /api/v1/auth/login placeholder should return 501 Not Implemented', async () => {
-    const res = await request(app).get('/api/v1/auth/login');
+  it('GET /api/v1/recordings requires authentication and returns 401 Unauthorized without token', async () => {
+    const res = await request(app).get('/api/v1/recordings');
 
-    expect(res.status).toBe(501);
+    expect(res.status).toBe(401);
     expect(res.body).toHaveProperty('error');
-    expect(res.body.error.code).toBe('NOT_YET_IMPLEMENTED');
+    expect(res.body.error.code).toBe('UNAUTHORIZED');
+  });
+
+  it('GET /api/v1/attempts requires authentication and returns 401 Unauthorized without token', async () => {
+    const res = await request(app).get('/api/v1/attempts');
+
+    expect(res.status).toBe(401);
+  });
+
+  it('GET /api/v1/exams requires authentication and returns 401 Unauthorized without token', async () => {
+    const res = await request(app).get('/api/v1/exams');
+
+    expect(res.status).toBe(401);
+    expect(res.body).toHaveProperty('error');
+    expect(res.body.error.code).toBe('UNAUTHORIZED');
   });
 });

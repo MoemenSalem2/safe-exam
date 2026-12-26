@@ -15,7 +15,7 @@ describe('Custom Migration Runner & Advisory Locking Verification', () => {
     expect(result.totalFiles).toBeGreaterThanOrEqual(8);
   });
 
-  it('should verify all 10 ordered migrations are recorded in _migrations table', async () => {
+  it('should verify all 15 ordered migrations are recorded in _migrations table', async () => {
     const res = await migrationPool.query<{ id: number; name: string; applied_at: Date }>(`
       SELECT id, name, applied_at FROM _migrations ORDER BY id ASC;
     `);
@@ -31,6 +31,11 @@ describe('Custom Migration Runner & Advisory Locking Verification', () => {
       '008_audit_security_and_role_privileges.sql',
       '009_role_assignment_and_account_security.sql',
       '010_security_definer_and_account_lifecycle_hardening.sql',
+      '011_multi_factor_authentication.sql',
+      '012_attempt_answers_revision_control.sql',
+      '013_grading_and_results.sql',
+      '014_intelligent_proctoring_and_incidents.sql',
+      '015_recording_privacy_policy.sql',
     ];
 
     const recordedNames = res.rows.map(r => r.name);

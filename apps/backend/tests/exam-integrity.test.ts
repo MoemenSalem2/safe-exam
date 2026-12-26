@@ -482,6 +482,7 @@ describe('Examination Lifecycle & Multi-Attempt Concurrency Invariants', () => {
     expect(res.rows.length).toBe(1);
     expect(res.rows[0].indexname).toBe('idx_one_active_attempt_per_student');
     expect(res.rows[0].indexdef).toContain('exam_id, student_id');
-    expect(res.rows[0].indexdef).toContain("((status)::text = 'IN_PROGRESS'::text)");
+    expect(res.rows[0].indexdef).toContain('IN_PROGRESS');
+    expect(res.rows[0].indexdef).toContain('PAUSED_TECHNICAL_INCIDENT');
   });
 });

@@ -14,6 +14,9 @@ export enum Role {
 export enum ExamAttemptStatus {
   NOT_STARTED = 'NOT_STARTED',
   IN_PROGRESS = 'IN_PROGRESS',
+  PAUSED_TECHNICAL_INCIDENT = 'PAUSED_TECHNICAL_INCIDENT',
+  LOCKED_PROCTOR_REVIEW = 'LOCKED_PROCTOR_REVIEW',
+  CANCELLED_BY_PROCTOR = 'CANCELLED_BY_PROCTOR',
   SUBMITTED = 'SUBMITTED',
   AUTO_SUBMITTED = 'AUTO_SUBMITTED',
   ABANDONED = 'ABANDONED',
@@ -64,10 +67,151 @@ export enum RiskBand {
 }
 
 /**
- * Camera Observation Dimension Classification
+ * Camera Observation Coverage Classification
+ */
+export enum CameraCoverage {
+  AVAILABLE = 'AVAILABLE',
+  EXEMPT = 'EXEMPT',
+  UNAVAILABLE = 'UNAVAILABLE',
+}
+
+/**
+ * Camera Observation Status
  */
 export enum CameraStatus {
-  NORMAL = 'NORMAL',
-  SUSPICIOUS = 'SUSPICIOUS',
-  EXEMPT = 'EXEMPT',
+  MONITORED = 'MONITORED',
+  NOT_MONITORED = 'NOT_MONITORED',
+}
+
+/**
+ * Behavioral Telemetry Event Types aligned with attempt_events CHECK constraint
+ */
+export enum TelemetryEventType {
+  WINDOW_BLUR = 'WINDOW_BLUR',
+  WINDOW_FOCUS = 'WINDOW_FOCUS',
+  TAB_HIDDEN = 'TAB_HIDDEN',
+  TAB_VISIBLE = 'TAB_VISIBLE',
+  FULLSCREEN_EXIT = 'FULLSCREEN_EXIT',
+  FULLSCREEN_ENTER = 'FULLSCREEN_ENTER',
+  AWAY_TIMEOUT_WARNING = 'AWAY_TIMEOUT_WARNING',
+  MULTI_MONITOR_DETECTED = 'MULTI_MONITOR_DETECTED',
+  SCREEN_SHARE_STARTED = 'SCREEN_SHARE_STARTED',
+  SCREEN_SHARE_STOPPED = 'SCREEN_SHARE_STOPPED',
+  SCREEN_SHARE_BLOCKED = 'SCREEN_SHARE_BLOCKED',
+  LOOKING_AWAY = 'LOOKING_AWAY',
+  CLIPBOARD_COPY = 'CLIPBOARD_COPY',
+  CLIPBOARD_PASTE = 'CLIPBOARD_PASTE',
+  CLIPBOARD_CUT = 'CLIPBOARD_CUT',
+  KEYBOARD_SHORTCUT = 'KEYBOARD_SHORTCUT',
+  FACE_ABSENT = 'FACE_ABSENT',
+  MULTIPLE_FACES = 'MULTIPLE_FACES',
+  PHONE_DETECTED = 'PHONE_DETECTED',
+  CAMERA_DIAGNOSTIC = 'CAMERA_DIAGNOSTIC',
+  TECHNICAL_INCIDENT = 'TECHNICAL_INCIDENT',
+  PAUSE_ATTEMPT = 'PAUSE_ATTEMPT',
+  RESUME_ATTEMPT = 'RESUME_ATTEMPT',
+  HEARTBEAT = 'HEARTBEAT',
+  TELEMETRY_STREAM_GAP = 'TELEMETRY_STREAM_GAP',
+}
+
+/**
+ * Deterministic On-Device Camera Technical Diagnostics State Machine
+ */
+export enum CameraDiagnosticState {
+  CAMERA_NOT_CONFIGURED = 'CAMERA_NOT_CONFIGURED',
+  CAMERA_PERMISSION_DENIED = 'CAMERA_PERMISSION_DENIED',
+  CAMERA_DEVICE_NOT_FOUND = 'CAMERA_DEVICE_NOT_FOUND',
+  CAMERA_TRACK_ENDED = 'CAMERA_TRACK_ENDED',
+  CAMERA_TRACK_MUTED = 'CAMERA_TRACK_MUTED',
+  CAMERA_STREAM_INTERRUPTED = 'CAMERA_STREAM_INTERRUPTED',
+  CAMERA_NO_FRAMES = 'CAMERA_NO_FRAMES',
+  CAMERA_FROZEN_FRAME = 'CAMERA_FROZEN_FRAME',
+  CAMERA_BLACK_OR_LOW_LIGHT = 'CAMERA_BLACK_OR_LOW_LIGHT',
+  CAMERA_OBSCURED_OR_UNCERTAIN = 'CAMERA_OBSCURED_OR_UNCERTAIN',
+  CAMERA_RECOVERED = 'CAMERA_RECOVERED',
+}
+
+/**
+ * Incident attribution classification separating technical failures from behavioral indicators
+ */
+export enum IncidentClassification {
+  BEHAVIORAL_ANOMALY = 'BEHAVIORAL_ANOMALY',
+  CONFIRMED_TECHNICAL_FAILURE = 'CONFIRMED_TECHNICAL_FAILURE',
+  INCONCLUSIVE = 'INCONCLUSIVE',
+}
+
+/**
+ * Technical Incident Recovery Lifecycle States
+ */
+export enum IncidentRecoveryStatus {
+  OPEN = 'OPEN',
+  PAUSED = 'PAUSED',
+  RECOVERED = 'RECOVERED',
+  EXPIRED = 'EXPIRED',
+  ALTERNATIVE_ARRANGED = 'ALTERNATIVE_ARRANGED',
+  DISMISSED = 'DISMISSED',
+}
+
+/**
+ * Bounded Instructor Technical Incident Resolution Actions
+ */
+export enum IncidentResolutionAction {
+  RESUME_ATTEMPT = 'RESUME_ATTEMPT',
+  EXTEND_BOUNDED_TIME = 'EXTEND_BOUNDED_TIME',
+  ARRANGE_ALTERNATIVE = 'ARRANGE_ALTERNATIVE',
+  MARK_INCONCLUSIVE = 'MARK_INCONCLUSIVE',
+}
+
+/**
+ * Explainable Risk Assessment Categories aligned with risk_assessment_factors CHECK constraint
+ */
+export enum RiskFactorCategory {
+  TAB_WINDOW = 'TAB_WINDOW',
+  CLIPBOARD = 'CLIPBOARD',
+  FACE_PRESENCE = 'FACE_PRESENCE',
+  TIMING = 'TIMING',
+}
+
+/**
+ * Human Instructor Integrity Review Dispositions (advisory documentation only)
+ */
+export enum IntegrityDisposition {
+  REVIEWED = 'REVIEWED',
+  CLEARED = 'CLEARED',
+  NEEDS_FOLLOWUP = 'NEEDS_FOLLOWUP',
+}
+
+/**
+ * Examination Lifecycle States
+ */
+export enum ExamStatus {
+  DRAFT = 'DRAFT',
+  PUBLISHED = 'PUBLISHED',
+  CLOSED = 'CLOSED',
+}
+
+/**
+ * Supported Question Types
+ */
+export enum QuestionType {
+  SINGLE_CHOICE = 'SINGLE_CHOICE',
+  MULTIPLE_CHOICE = 'MULTIPLE_CHOICE',
+  TRUE_FALSE = 'TRUE_FALSE',
+  WRITTEN_RESPONSE = 'WRITTEN_RESPONSE',
+}
+
+export enum GradingStatus {
+  NOT_STARTED = 'NOT_STARTED',
+  AUTO_GRADED = 'AUTO_GRADED',
+  PENDING_MANUAL = 'PENDING_MANUAL',
+  IN_PROGRESS = 'IN_PROGRESS',
+  GRADED = 'GRADED',
+}
+
+export enum AnswerGradingStatus {
+  PENDING = 'PENDING',
+  AUTO_GRADED = 'AUTO_GRADED',
+  MANUAL_PENDING = 'MANUAL_PENDING',
+  MANUAL_DRAFT = 'MANUAL_DRAFT',
+  GRADED = 'GRADED',
 }

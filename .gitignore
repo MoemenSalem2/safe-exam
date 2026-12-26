@@ -2,10 +2,16 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
+!.env.uat.staging.example
+!.env.offsite-backup.example
 *.pem
 *.key
 *.cert
 *.crt
+*.restic-pass
+infrastructure/backup/secrets/
+secrets/
 
 # Node & Package Managers
 node_modules/

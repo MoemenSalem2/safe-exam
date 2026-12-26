@@ -31,7 +31,6 @@ export function errorHandler(
 ): void {
   const timestamp = new Date().toISOString();
 
-  // Custom AppError
   if (err instanceof AppError) {
     res.status(err.statusCode).json({
       error: {
@@ -44,20 +43,18 @@ export function errorHandler(
     return;
   }
 
-  // Zod Validation Error
   if (err instanceof ZodError) {
     res.status(400).json({
       error: {
         code: 'VALIDATION_ERROR',
         message: 'Request payload failed schema validation.',
-        details: { issues: err.errors },
+        details: { issues: err.issues },
         timestamp,
       },
     });
     return;
   }
 
-  // JSON Body Parser Syntax Error
   if (err instanceof SyntaxError && 'status' in err && (err as { status: number }).status === 400) {
     res.status(400).json({
       error: {
@@ -70,7 +67,6 @@ export function errorHandler(
     return;
   }
 
-  // Unexpected / Unhandled Error
   const errorMessage =
     env.NODE_ENV === 'development' && err instanceof Error
       ? err.message

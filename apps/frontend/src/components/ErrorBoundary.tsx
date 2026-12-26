@@ -1,4 +1,5 @@
 import { Component, ErrorInfo, ReactNode } from 'react';
+import { isRouteErrorResponse, useRouteError } from 'react-router-dom';
 
 interface Props {
   children: ReactNode;
@@ -7,6 +8,56 @@ interface Props {
 interface State {
   hasError: boolean;
   error: Error | null;
+}
+
+function ErrorFallbackView({ message, onReload }: { message: string; onReload: () => void }) {
+  return (
+    <div style={{ maxWidth: '640px', margin: '3rem auto', padding: '0 var(--space-4)' }}>
+      <div className="card" style={{ borderColor: 'var(--color-danger)' }}>
+        <h1
+          style={{
+            fontSize: 'var(--font-size-2xl)',
+            color: 'var(--color-danger-text)',
+            marginBottom: 'var(--space-3)',
+          }}
+        >
+          Application Error Encountered
+        </h1>
+        <p style={{ marginBottom: 'var(--space-4)', color: 'var(--color-text-muted)' }}>
+          An unexpected error occurred while rendering this page.
+        </p>
+        <pre
+          style={{
+            background: 'var(--color-surface-hover)',
+            color: 'var(--color-text-primary)',
+            border: '1px solid var(--color-border)',
+            padding: 'var(--space-4)',
+            borderRadius: 'var(--radius-md)',
+            fontSize: 'var(--font-size-xs)',
+            overflowX: 'auto',
+            marginBottom: 'var(--space-4)',
+          }}
+        >
+          {message}
+        </pre>
+        <button type="button" className="btn btn-primary" onClick={onReload}>
+          Reload Page
+        </button>
+      </div>
+    </div>
+  );
+}
+
+export function RouteErrorFallback() {
+  const error = useRouteError();
+  let message = 'An unexpected routing error occurred.';
+  if (isRouteErrorResponse(error)) {
+    message = `${error.status} ${error.statusText}`;
+  } else if (error instanceof Error) {
+    message = error.message;
+  }
+
+  return <ErrorFallbackView message={message} onReload={() => window.location.reload()} />;
 }
 
 export class ErrorBoundary extends Component<Props, State> {
@@ -27,37 +78,13 @@ export class ErrorBoundary extends Component<Props, State> {
   public render() {
     if (this.state.hasError) {
       return (
-        <div className="container">
-          <div className="card" style={{ borderColor: 'var(--danger)' }}>
-            <h2 style={{ color: 'var(--danger)', marginBottom: '1rem' }}>
-              Application Error Encountered
-            </h2>
-            <p style={{ marginBottom: '1rem', color: 'var(--text-muted)' }}>
-              An unexpected error occurred while rendering the application.
-            </p>
-            <pre
-              style={{
-                background: '#f1f5f9',
-                padding: '1rem',
-                borderRadius: '4px',
-                fontSize: '0.85rem',
-                overflowX: 'auto',
-                marginBottom: '1rem',
-              }}
-            >
-              {this.state.error?.message}
-            </pre>
-            <button
-              className="btn"
-              onClick={() => {
-                this.setState({ hasError: false, error: null });
-                window.location.reload();
-              }}
-            >
-              Reload Page
-            </button>
-          </div>
-        </div>
+        <ErrorFallbackView
+          message={this.state.error?.message || 'Unexpected rendering error.'}
+          onReload={() => {
+            this.setState({ hasError: false, error: null });
+            window.location.reload();
+          }}
+        />
       );
     }
 

@@ -1,0 +1,13 @@
+[Unit]
+Description=SafeExam Encrypted Off-Site PostgreSQL Backup (%i)
+Requires=docker.service
+After=docker.service
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/safeexam
+TimeoutStartSec=1900
+ExecStart=/usr/bin/flock -n /run/lock/safeexam-backup-%i.lock /usr/bin/docker compose -f infrastructure/backup/docker-compose.backup.%i.yml run --rm backup
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=safeexam-backup-%i

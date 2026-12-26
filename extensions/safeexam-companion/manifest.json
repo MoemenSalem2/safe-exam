@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "SafeExam Session Companion (Prototype)",
+  "version": "0.1.0",
+  "description": "Transparent opt-in SafeExam companion prototype reporting active session boundary state only during active exams. Never inventories personal browser history.",
+  "permissions": ["tabs"],
+  "host_permissions": ["https://localhost/*", "http://localhost:5173/*"],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "SafeExam Session Companion"
+  }
+}

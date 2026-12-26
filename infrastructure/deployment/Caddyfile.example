@@ -1,0 +1,70 @@
+# SafeExam Production Reverse Proxy Template (Caddy)
+# Replace exam.example.edu with your institutional FQDN pointing to this VPS.
+# Caddy provisions and renews Let's Encrypt TLS certificates automatically over 80/443.
+
+exam.example.edu {
+    encode zstd gzip
+
+    request_body {
+        max_size 15MB
+    }
+
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        # Keep camera=(), microphone=() until formal institutional DPO ratification enables live capture.
+        Permissions-Policy "geolocation=(), payment=(), usb=(), camera=(), microphone=()"
+        Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; connect-src 'self' wss://exam.example.edu; frame-ancestors 'none'; base-uri 'self'; form-action 'self';"
+        -Server
+    }
+
+    # Block internal Prometheus metrics endpoint from the public internet
+    @metrics path /api/v1/metrics /api/v1/metrics/*
+    handle @metrics {
+        respond 404
+    }
+
+    # WebSocket live proctoring feed (Caddy forwards Upgrade/Connection headers automatically)
+    @proctoring_ws path /api/v1/ws/proctoring /api/v1/ws/proctoring/*
+    handle @proctoring_ws {
+        reverse_proxy backend:4000 {
+            header_down -Content-Security-Policy
+            header_down -Strict-Transport-Security
+            header_down -X-Frame-Options
+            header_down -X-Content-Type-Options
+            header_down -Referrer-Policy
+            header_down -Permissions-Policy
+        }
+    }
+
+    # Disable response buffering for media chunk uploads and Range video streaming
+    @recordings path /api/v1/recordings /api/v1/recordings/*
+    handle @recordings {
+        reverse_proxy backend:4000 {
+            flush_interval -1
+            header_down -Content-Security-Policy
+            header_down -Strict-Transport-Security
+            header_down -X-Frame-Options
+            header_down -X-Content-Type-Options
+            header_down -Referrer-Policy
+            header_down -Permissions-Policy
+        }
+    }
+
+    handle /api/* {
+        reverse_proxy backend:4000 {
+            header_down -Content-Security-Policy
+            header_down -Strict-Transport-Security
+            header_down -X-Frame-Options
+            header_down -X-Content-Type-Options
+            header_down -Referrer-Policy
+            header_down -Permissions-Policy
+        }
+    }
+
+    handle {
+        reverse_proxy frontend:8080
+    }
+}

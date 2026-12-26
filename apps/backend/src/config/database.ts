@@ -3,7 +3,7 @@ import { env } from './env.js';
 
 const { Pool } = pg;
 
-// 1. Application Runtime Connection Pool (Role: safe_exam_app - least privilege)
+// Runtime connection pool (least-privilege safe_exam_app role)
 const runtimeConnectionString =
   env.DATABASE_URL ||
   `postgresql://${encodeURIComponent(env.POSTGRES_USER)}:${encodeURIComponent(env.POSTGRES_PASSWORD)}@${env.POSTGRES_HOST}:${env.POSTGRES_PORT}/${env.POSTGRES_DB}`;
@@ -22,7 +22,7 @@ pool.on('error', err => {
   console.error('Unexpected idle client error in PostgreSQL runtime connection pool:', err.message);
 });
 
-// 2. Migration Execution Pool (Role: safe_exam_dev - schema owner / DDL)
+// Migration execution pool (schema-owner safe_exam_dev role)
 const migrationConnectionString =
   env.MIGRATION_DATABASE_URL ||
   `postgresql://${encodeURIComponent(env.MIGRATION_POSTGRES_USER)}:${encodeURIComponent(env.MIGRATION_POSTGRES_PASSWORD)}@${env.POSTGRES_HOST}:${env.POSTGRES_PORT}/${env.POSTGRES_DB}`;

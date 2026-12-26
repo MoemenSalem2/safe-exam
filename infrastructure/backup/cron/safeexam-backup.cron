@@ -1,0 +1,14 @@
+# SafeExam Automated Daily Encrypted PostgreSQL Off-Site Backup & Freshness Check (Linux Host)
+# Install to /etc/cron.d/safeexam-backup after configuring University IT secrets and remote S3 bucket.
+# Confirm final daily schedule & RPO with University Governance before enabling production runs.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+# Production encrypted stream backup at 02:15 UTC daily (overlap protected via flock, timeout 1900s)
+15 2 * * * root cd /opt/safeexam && /usr/bin/flock -n /run/lock/safeexam-backup-prod.lock /usr/bin/timeout 1900 /usr/bin/docker compose -f infrastructure/backup/docker-compose.backup.prod.yml run --rm backup >> /var/log/safeexam-backup-prod.log 2>&1
+
+# Production backup freshness & integrity monitor at 03:30 UTC daily (exits non-zero if stale/failed)
+30 3 * * * root cd /opt/safeexam && /usr/bin/docker compose -f infrastructure/backup/docker-compose.backup.prod.yml run --rm --entrypoint /app/backup/scripts/verify.sh backup >> /var/log/safeexam-backup-verify-prod.log 2>&1
+
+# UAT staging encrypted stream backup at 02:45 UTC daily
+45 2 * * * root cd /opt/safeexam && /usr/bin/flock -n /run/lock/safeexam-backup-uat.lock /usr/bin/timeout 1900 /usr/bin/docker compose -f infrastructure/backup/docker-compose.backup.uat.yml run --rm backup >> /var/log/safeexam-backup-uat.log 2>&1

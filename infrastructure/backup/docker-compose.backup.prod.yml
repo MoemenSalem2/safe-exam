@@ -1,0 +1,41 @@
+name: safe-exam-prod-backup
+
+services:
+  backup:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.backup
+    image: safeexam-backup-runner:restic-0.20.0-pg16.16
+    restart: "no"
+    user: "1002:1002"
+    read_only: true
+    privileged: false
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=64m,uid=1002,gid=1002
+      - /var/cache/restic:rw,noexec,nosuid,size=256m,uid=1002,gid=1002
+    env_file:
+      - path: ./secrets/production/backup.env
+        required: true
+    volumes:
+      - ./secrets/production/restic.pass:/run/secrets/restic_password:ro
+      - ./secrets/production/pg_backup.pass:/run/secrets/pg_backup_password:ro
+      - ./secrets/production/s3.env:/run/secrets/s3_credentials:ro
+      - safe_exam_prod_backup_state:/var/lib/safeexam-backup
+    networks:
+      - safe_exam_internal
+      - safe_exam_prod_backup_egress
+
+networks:
+  safe_exam_internal:
+    external: true
+    name: safe_exam_internal
+  safe_exam_prod_backup_egress:
+    driver: bridge
+
+volumes:
+  safe_exam_prod_backup_state:
+    name: safe_exam_prod_backup_state

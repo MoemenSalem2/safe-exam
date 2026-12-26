@@ -1,0 +1,140 @@
+name: safe-exam-uat-staging
+
+services:
+  postgres:
+    image: postgres:16.16-alpine
+    container_name: safe_exam_uat_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${MIGRATION_POSTGRES_USER:?MIGRATION_POSTGRES_USER must be set}
+      POSTGRES_PASSWORD: ${MIGRATION_POSTGRES_PASSWORD:?MIGRATION_POSTGRES_PASSWORD must be set}
+      POSTGRES_DB: ${POSTGRES_DB:-safe_exam_uat_db}
+    volumes:
+      - safe_exam_uat_pg_data:/var/lib/postgresql/data
+    networks:
+      - safe_exam_uat_internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB:-safe_exam_uat_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+  redis:
+    image: redis:7-alpine
+    container_name: safe_exam_uat_redis
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+    command:
+      - redis-server
+      - --appendonly
+      - "yes"
+      - --requirepass
+      - ${REDIS_PASSWORD:?REDIS_PASSWORD must be set}
+      - --maxmemory
+      - 256mb
+      - --maxmemory-policy
+      - noeviction
+    volumes:
+      - safe_exam_uat_redis_data:/data
+    networks:
+      - safe_exam_uat_internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.backend
+    container_name: safe_exam_uat_backend
+    restart: unless-stopped
+    env_file:
+      - path: ../../.env.uat.staging
+        required: true
+    environment:
+      NODE_ENV: production
+      PORT: 4000
+      POSTGRES_HOST: postgres
+      POSTGRES_PORT: 5432
+      REDIS_HOST: redis
+      REDIS_PORT: 6379
+      STORAGE_VAULT_PATH: /var/lib/safeexam/storage/vault
+      STORAGE_TEMP_PATH: /var/lib/safeexam/storage/staging
+      # Hard fail-closed guarantee for controlled non-recording UAT staging
+      ALLOW_PRIVACY_GATE_ACTIVATION: "false"
+      # Permits in-RAM on-device face/phone detection testing on UAT without enabling recording or uploads
+      ALLOW_LOCAL_TESTING_DETECTION: "true"
+    volumes:
+      - safe_exam_uat_media_vault:/var/lib/safeexam/storage
+    networks:
+      - safe_exam_uat_internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4000/api/v1/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/Dockerfile.frontend
+      args:
+        VITE_API_BASE_URL: /api/v1
+    container_name: safe_exam_uat_frontend
+    restart: unless-stopped
+    networks:
+      - safe_exam_uat_internal
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/healthz || exit 1"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  reverse-proxy:
+    image: nginx:1.27-alpine
+    container_name: safe_exam_uat_proxy
+    restart: unless-stopped
+    ports:
+      - "${UAT_BIND_ADDR:-127.0.0.1}:${UAT_HTTP_PORT:-8088}:80"
+      - "${UAT_BIND_ADDR:-127.0.0.1}:${UAT_HTTPS_PORT:-8443}:443"
+    volumes:
+      - ../nginx/nginx.uat.conf:/etc/nginx/conf.d/default.conf:ro
+      - ${TLS_CERT_DIR:-../nginx/uat-certs}:/etc/nginx/certs:ro
+    networks:
+      - safe_exam_uat_internal
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_healthy
+
+networks:
+  safe_exam_uat_internal:
+    name: safe_exam_uat_internal
+    driver: bridge
+
+volumes:
+  safe_exam_uat_pg_data:
+    name: safe_exam_uat_pg_data
+  safe_exam_uat_redis_data:
+    name: safe_exam_uat_redis_data
+  safe_exam_uat_media_vault:
+    name: safe_exam_uat_media_vault

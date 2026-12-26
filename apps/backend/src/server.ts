@@ -2,9 +2,20 @@ import http from 'http';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { closeDatabasePool, checkDatabaseConnection } from './config/database.js';
+import { closeRedis } from './config/redis.js';
+import {
+  startAttemptAutoSubmitWorker,
+  stopAttemptAutoSubmitWorker,
+  stopAndDrainAttemptAutoSubmitWorker,
+} from './modules/attempt/attempt.worker.js';
+import {
+  attachProctoringWebSocketServer,
+  closeProctoringWebSocketServer,
+} from './modules/proctoring/proctoring.ws.js';
 
 const app = createApp();
 const server = http.createServer(app);
+attachProctoringWebSocketServer(server);
 
 async function startServer(): Promise<void> {
   // Check initial database connectivity (non-fatal warning during local dev scaffolding)
@@ -32,6 +43,9 @@ async function startServer(): Promise<void> {
     console.log(`Health Check: http://localhost:${env.PORT}/api/v1/health`);
     // eslint-disable-next-line no-console
     console.log(`=======================================================`);
+
+    // Start background worker for auto-submitting expired attempts
+    startAttemptAutoSubmitWorker();
   });
 }
 
@@ -44,6 +58,9 @@ async function gracefulShutdown(signal: string): Promise<void> {
   // eslint-disable-next-line no-console
   console.log(`\nReceived ${signal}. Initiating graceful shutdown...`);
 
+  // Stop scheduling new background worker sweeps
+  stopAttemptAutoSubmitWorker();
+
   server.close(async err => {
     if (err) {
       // eslint-disable-next-line no-console
@@ -54,12 +71,15 @@ async function gracefulShutdown(signal: string): Promise<void> {
     }
 
     try {
+      await stopAndDrainAttemptAutoSubmitWorker();
+      await closeProctoringWebSocketServer();
+      await closeRedis();
       await closeDatabasePool();
       // eslint-disable-next-line no-console
-      console.log('PostgreSQL connection pool terminated.');
+      console.log('WebSocket server, Redis client, and PostgreSQL pool terminated.');
     } catch (poolErr) {
       // eslint-disable-next-line no-console
-      console.error('Error while closing database pool:', poolErr);
+      console.error('Error while closing server resources:', poolErr);
     }
 
     // eslint-disable-next-line no-console

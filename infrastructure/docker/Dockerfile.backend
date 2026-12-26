@@ -1,0 +1,50 @@
+# Stage 1: Build shared contracts, native addons (argon2), and backend TypeScript
+FROM node:20-slim AS builder
+WORKDIR /app
+
+RUN apt-get update && \
+    apt-get install -y --no-install-recommends python3 make g++ && \
+    rm -rf /var/lib/apt/lists/*
+
+COPY package.json package-lock.json tsconfig.base.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/backend/package.json ./apps/backend/
+
+RUN npm ci --workspace=@safe-exam/shared --workspace=@safe-exam/backend --include-workspace-root
+
+COPY packages/shared ./packages/shared
+COPY apps/backend ./apps/backend
+
+RUN npm run build --workspace=@safe-exam/shared && \
+    npm run build --workspace=@safe-exam/backend && \
+    npm prune --omit=dev
+
+# Stage 2: Minimal production runtime image (non-root, zero build tools)
+FROM node:20-slim AS runner
+WORKDIR /app
+
+ENV NODE_ENV=production
+
+RUN groupadd -g 1001 -r safeexam && \
+    useradd -r -g safeexam -u 1001 -d /app -s /usr/sbin/nologin safeexam
+
+COPY package.json package-lock.json ./
+COPY packages/shared/package.json ./packages/shared/
+COPY apps/backend/package.json ./apps/backend/
+COPY --from=builder /app/node_modules ./node_modules
+COPY --from=builder /app/packages/shared/dist ./packages/shared/dist
+COPY --from=builder /app/apps/backend/dist ./apps/backend/dist
+COPY --from=builder /app/apps/backend/migrations ./apps/backend/migrations
+
+RUN mkdir -p /var/lib/safeexam/storage/vault /var/lib/safeexam/storage/staging && \
+    chown -R safeexam:safeexam /var/lib/safeexam/storage /app && \
+    chmod 700 /var/lib/safeexam/storage/vault /var/lib/safeexam/storage/staging
+
+USER safeexam
+
+EXPOSE 4000
+
+HEALTHCHECK --interval=15s --timeout=5s --start-period=20s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:4000/api/v1/health').then(r => { if (!r.ok) process.exit(1); }).catch(() => process.exit(1));"
+
+CMD ["node", "apps/backend/dist/server.js"]
