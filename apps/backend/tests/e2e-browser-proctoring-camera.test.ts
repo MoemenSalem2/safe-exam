@@ -363,11 +363,14 @@ describe('Phase 6.1 — Real Chromium Synthetic Camera & Local MediaPipe WASM E2
       await ackBtn.click();
     }
 
-    // Submit exam cleanly & verify completion
-    await page.click('button:has-text("Finish & Review Submission")');
-    await page.waitForSelector('button:has-text("Confirm & Submit")');
-    await page.click('button:has-text("Confirm & Submit")');
-    await page.waitForURL(url => url.pathname.includes('/completion'), { timeout: 10_000 });
+    // Chrome's fake synthetic feed contains no human face, so the strict single-face
+    // readiness gate must intentionally block proceeding/submission until 1 face is visible.
+    await page.waitForSelector('text=Camera, Single Face & Fullscreen Required', {
+      timeout: 5_000,
+    });
+    expect(
+      await page.getByRole('dialog').getByRole('button', { name: 'Restart Camera Check' }).isVisible()
+    ).toBe(true);
 
     await context.close();
   }, 60_000);

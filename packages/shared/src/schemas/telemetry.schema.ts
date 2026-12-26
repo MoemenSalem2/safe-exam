@@ -119,12 +119,14 @@ export const telemetryEventItemSchema = z
       event.event_type === TelemetryEventType.CLIPBOARD_CUT;
 
     if (isClipboardEvent) {
-      const forbiddenKeys = Object.keys(event.metadata).filter(k => k !== 'target_element');
+      const forbiddenKeys = Object.keys(event.metadata).filter(
+        k => k !== 'target_element' && k !== 'blocked'
+      );
       if (forbiddenKeys.length > 0) {
         ctx.addIssue({
           code: z.ZodIssueCode.custom,
           path: ['metadata'],
-          message: `Clipboard events may only include 'target_element' metadata; forbidden fields: ${forbiddenKeys.join(', ')}`,
+          message: `Clipboard events may only include 'target_element' and 'blocked' metadata; forbidden fields: ${forbiddenKeys.join(', ')}`,
         });
       }
     }
