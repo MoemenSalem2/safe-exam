@@ -369,7 +369,10 @@ describe('Phase 6.1 — Real Chromium Synthetic Camera & Local MediaPipe WASM E2
       timeout: 5_000,
     });
     expect(
-      await page.getByRole('dialog').getByRole('button', { name: 'Restart Camera Check' }).isVisible()
+      await page
+        .getByRole('dialog')
+        .getByRole('button', { name: 'Restart Camera Check' })
+        .isVisible()
     ).toBe(true);
 
     await context.close();
